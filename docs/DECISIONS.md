@@ -25,9 +25,18 @@ schema 允許 `medium.glow`（0–1）；實作為 `scenePrologue` 的 `MGLOW` �
 ### D-6 測試掛勾（僅 `--dev` 建置）
 - `#test`：暴露 `window.__g`（lookAt／F／plant／POSES／Wd／layout()，T-11 資料匯出）。
 - `__dumpRT(i)`／`__tileRT(i)`：把中繼 render target 雜湊／分塊亮度傾印出來，供管線逐段比對。
+- `__WDC()`（themes/ocean/world.js）：世界實例數傾印（big/small/chunks/props/glints），供與 legacy 計數對照。
+- `__cam(x,y,z)`（core/camera.js）與 `__gift`（gift/gift.js）：行為測試用（T-05/07/08，test/harness/behavior.mjs）。
 - `&freeze`／`#freeze`：凍結動態解析度控制器（見 K-2）。
 - `?q=low`／`#low`、`?day=N`、`?bday`（SA 11.3 畫質與日期預覽）。
 正式（非 `--dev`）建置完全不含上述程式碼。
+
+### D-7 surfaceNets 抄寫修復（gate 1 收尾，2026-12-08）
+`core/geometry.js` 的 `surfaceNets` 自 legacy `math.js` 抄寫時，第 12 條邊（d3–d7）漏了 `sy += 1;`，
+導致部分頂點 y 低 1/n 格（約 0.09–0.19 m）、法線跟著偏移，自散布區域 3 起亂數接受率分歧
+（實例數 big −263、small +647、pebbles +212，下游串流整體位移），截圖出現孤立閃爍像素。
+此差異不影響 D 場、volD、頂點數（780,610 兩邊相同），故先前逐位元組驗證未察覺。
+修復後兩邊實例數完全一致（見測試記錄）。此為抄寫錯誤，非設��決定，記錄於此供驗收對照。
 
 ## 已知偏離（與 test/baseline 的差異）
 

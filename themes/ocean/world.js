@@ -166,6 +166,7 @@ export async function buildOceanWorld(ctx) {
   const nFish = L.fish.length / 8, nManta = L.mantas.length / 8, nBub = L.bubbles.length / 8, nSnow = L.snow.length / 4;
   const MANTA = meshes[12], FISH = meshes[13];
   const Wd = { solids: L.solids, chunks, props, big, bigF, small, glints: L.glints, bubbles: L.bubbles, snow: L.snow, chest: L.chest, letters: L.letters };
+  if (__DEV__) window.__WDC = () => ({ big: big.n, bigF: bigF.n, small: small.n, chunks: chunks.map((c) => c.n), props: props.map((c) => c.n), glints: Wd.glints.length / 8 });
 
   // gift: corals and sponges the friend plants (key G), kept in this browser; each grows to full size over two weeks
   const PMAX = ctx.plantMax ?? 80, plantData = new Float32Array(PMAX * 12), ibPlant = device.createBuffer({ size: PMAX * 48, usage: BU.VERTEX | BU.COPY_DST });

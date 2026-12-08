@@ -384,6 +384,7 @@ resize();
 addEventListener('resize', resize);
 // test-only: hash an intermediate render target (targets: 0 tMS, 1 tDp, 2 tRes, 3 tRay, 4 tRay2, 5+ bloom)
 window.__dyn = () => ({ W, H, DW, DH, pix: pix | 0, det: +det.toFixed(3) });
+window.__WDC = () => ({ big: Wd.big.n, bigF: Wd.bigF.n, small: Wd.small.n, chunks: Wd.chunks.map((c) => c.n), props: Wd.props.map((c) => c.n), glints: Wd.glints.length / 8, nv: T.nv });
 window.__dumpRT = async (idx) => {
   const t = targets[idx], w = t.width, h = t.height;
   const bpp = t.format.includes('depth') ? 4 : 8;

@@ -78,6 +78,8 @@ export function initGift(theme, layout, hooks) {
     if (places[i]) toast(places[i]);
   };
 
+  if (__DEV__) window.__gift = { letters: () => layout.letters, poses: () => layout.POSES, treasure: () => theme.treasure(), scale: () => theme.meta.scale, found: () => collect.found, remaining: () => collect.remaining, plants: () => plant.count };
+
   return {
     giftFrame, onViewpoint, plant: plant.plant, collect, ui, dayLine,
     isMenu: () => menu,

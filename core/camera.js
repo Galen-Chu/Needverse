@@ -48,6 +48,9 @@ export function flyAt() {
   F[SPL] = flyLUT[k] + (flyLUT[k + 1] - flyLUT[k]) * (s - k); flyRaw();
 }
 
+// test hook (--dev builds only): park the camera at a position for behavior tests
+if (__DEV__) window.__cam = (x, y, z) => { F[CX] = x; F[CY] = y; F[CZ] = z; F[VX] = F[VY] = F[VZ] = 0; };
+
 // theme-registered rock collider (ocean: pushes the camera out of terrain; space: black-hole push)
 let collideFn = null;
 export const setCollider = (fn) => { collideFn = fn; };
