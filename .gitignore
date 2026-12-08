@@ -1,0 +1,5 @@
+node_modules/
+dist/
+test/out/
+test/legacy/index.html
+*.log

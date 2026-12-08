@@ -1,0 +1,17 @@
+{
+  "name": "needverse",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Needverse: a gift world that grows over time, delivered as a single HTML file (WebGPU)",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs gifts/utage.js",
+    "build:readable": "node build.mjs gifts/utage.js --readable",
+    "build:dev": "node build.mjs gifts/utage.js --dev",
+    "shot": "node test/harness/shot.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "puppeteer-core": "^25.17.0"
+  }
+}
