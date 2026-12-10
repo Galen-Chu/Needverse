@@ -22,7 +22,8 @@ const NB = 6;
 export let sRep, sClamp, sCmp, tShadow, tDummy, ubo, uboS, uboW, pl0, pMip8, pMip16, pDown0, pDown, pUp, pRB, pPost, mRB, mPost;
 export const UB = new Float32Array(60), UBS = new Float32Array(60);
 export const WT = new Float32Array(4);
-let bgl0, bglBlit;
+export let bgl0;
+let bglBlit;
 // theme-provided texture views for slots 5-8 (animated pattern, detail, volume, ground map)
 let slotViews = null;
 export let bg0 = null, bg0s = null;
@@ -70,6 +71,9 @@ export const vbSolid = { arrayStride: 16, attributes: [A(0, 0, 'float32x3'), A(1
 export const ibSolid = { arrayStride: 48, stepMode: 'instance', attributes: [A(2, 0, 'float32x4'), A(3, 16, 'float32x4'), A(4, 32, 'float32x4')] };
 export const ibLeaf = { arrayStride: 36, stepMode: 'instance', attributes: [A(0, 0, 'float32x4'), A(1, 16, 'float32x4'), A(2, 32, 'unorm8x4')] };
 export const ibAnim = { arrayStride: 32, stepMode: 'instance', attributes: [A(2, 0, 'float32x4'), A(3, 16, 'float32x4')] };
+// 36-byte variant of ibAnim (unused unorm8x4 pad): the shared sprite/anim layout; the stride
+// was once wrongly blamed for the sprite deaths (real cause: depthWrite:false poisoning, K-6)
+export const ibAnimL = { arrayStride: 36, stepMode: 'instance', attributes: [A(2, 0, 'float32x4'), A(3, 16, 'float32x4'), A(4, 32, 'unorm8x4')] };
 export const ibBub = { arrayStride: 32, stepMode: 'instance', attributes: [A(0, 0, 'float32x4'), A(1, 16, 'float32x4')] };
 export const ibSnow = { arrayStride: 16, stepMode: 'instance', attributes: [A(0, 0, 'float32x4')] };
 
@@ -77,7 +81,7 @@ export const scenePipe = (m, vsE, fsE, buffers, o = {}) => device.createRenderPi
   vertex: { module: m, entryPoint: vsE, buffers, constants: o.constants },
   fragment: { module: m, entryPoint: fsE, targets: [{ format: HDR, blend: o.blend }] },
   primitive: { topology: o.strip ? 'triangle-strip' : 'triangle-list', cullMode: o.cull || 'none' },
-  depthStencil: { format: DEPTH, depthWriteEnabled: !o.blend, depthCompare: 'greater' }, multisample: { count: AA } });
+  depthStencil: { format: DEPTH, depthWriteEnabled: o.dw ?? !o.blend, depthCompare: 'greater' }, multisample: { count: AA } });
 export const shadowPipe = (m, vsE, buffers, o = {}) => device.createRenderPipeline({ layout: pl0,
   vertex: { module: m, entryPoint: vsE, buffers, constants: o.constants },
   primitive: { topology: o.strip ? 'triangle-strip' : 'triangle-list', cullMode: o.cull || 'none' },

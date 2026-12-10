@@ -80,15 +80,17 @@ const A = (shaderLocation, offset, format) => ({ shaderLocation, offset, format 
 const vbSolid = { arrayStride: 16, attributes: [A(0, 0, 'float32x3'), A(1, 12, 'snorm8x4')] };
 const ibSolid = { arrayStride: 48, stepMode: 'instance', attributes: [A(2, 0, 'float32x4'), A(3, 16, 'float32x4'), A(4, 32, 'float32x4')] };
 const ibLeaf = { arrayStride: 36, stepMode: 'instance', attributes: [A(0, 0, 'float32x4'), A(1, 16, 'float32x4'), A(2, 32, 'unorm8x4')] };
-const ibAnim = { arrayStride: 32, stepMode: 'instance', attributes: [A(2, 0, 'float32x4'), A(3, 16, 'float32x4')] };
-const ibBub = { arrayStride: 32, stepMode: 'instance', attributes: [A(0, 0, 'float32x4'), A(1, 16, 'float32x4')] };
-const ibSnow = { arrayStride: 16, stepMode: 'instance', attributes: [A(0, 0, 'float32x4')] };
+// K-6 note: 36-byte records with an unused unorm8x4 pad column — the shared sprite layout. The
+// 12-09 sprite deaths were depthWrite:false poisoning (K-6), not the stride; fixed with dw:true.
+const ibAnim = { arrayStride: 36, stepMode: 'instance', attributes: [A(2, 0, 'float32x4'), A(3, 16, 'float32x4'), A(4, 32, 'unorm8x4')] };
+const ibBub = { arrayStride: 36, stepMode: 'instance', attributes: [A(0, 0, 'float32x4'), A(1, 16, 'float32x4'), A(2, 32, 'unorm8x4')] };
+const ibSnow = { arrayStride: 36, stepMode: 'instance', attributes: [A(0, 0, 'float32x4'), A(2, 32, 'unorm8x4')] };
 
 const scenePipe = (m, vsE, fsE, buffers, o = {}) => device.createRenderPipeline({ layout: pl0,
   vertex: { module: m, entryPoint: vsE, buffers, constants: o.constants },
   fragment: { module: m, entryPoint: fsE, targets: [{ format: HDR, blend: o.blend }] },
   primitive: { topology: o.strip ? 'triangle-strip' : 'triangle-list', cullMode: o.cull || 'none' },
-  depthStencil: { format: DEPTH, depthWriteEnabled: !o.blend, depthCompare: 'greater' }, multisample: { count: AA } });
+  depthStencil: { format: DEPTH, depthWriteEnabled: o.dw ?? !o.blend, depthCompare: 'greater' }, multisample: { count: AA } });
 const shadowPipe = (m, vsE, buffers, o = {}) => device.createRenderPipeline({ layout: pl0,
   vertex: { module: m, entryPoint: vsE, buffers, constants: o.constants },
   primitive: { topology: o.strip ? 'triangle-strip' : 'triangle-list', cullMode: o.cull || 'none' },
@@ -105,10 +107,10 @@ const pLeafF = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: 
 const pFish = scenePipe(mAnim, 'vsFish', 'fsFish', [vbSolid, ibAnim]);
 const pManta = scenePipe(mAnim, 'vsManta', 'fsManta', [vbSolid, ibAnim]);
 const pSurf = scenePipe(mSurf, 'vs', 'fs', [], { strip: true }), pBack = scenePipe(mSurf, 'vsB', 'fsB', [], { strip: true });
-const pBub = scenePipe(mSpr, 'vsBub', 'fsBub', [ibBub], { strip: true, blend: { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } } });
+const pBub = scenePipe(mSpr, 'vsBub', 'fsBub', [ibBub], { strip: true, dw: true, blend: { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } } });
 const ADD = { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'one', dstFactor: 'one' } };
-const pSnow = scenePipe(mSpr, 'vsSnow', 'fsSnow', [ibSnow], { strip: true, blend: ADD });
-const pGl = scenePipe(mLeaf, 'vsGl', 'fsGl', [ibBub], { strip: true, blend: ADD, constants: { ROWS: 7 } });
+const pSnow = scenePipe(mSpr, 'vsSnow', 'fsSnow', [ibSnow], { strip: true, blend: ADD, dw: true });
+const pGl = scenePipe(mLeaf, 'vsGl', 'fsGl', [ibBub], { strip: true, blend: ADD, dw: true, constants: { ROWS: 7 } });
 const pSolidSh = shadowPipe(mSolid, 'vs', [vbSolid, ibSolid]), pTerrSh = shadowPipe(mSolid, 'vs', [vbSolid, ibSolid], { cull: 'front' });
 const pLeafSh = shadowPipe(mLeaf, 'vs', [ibLeaf], { strip: true, constants: { ROWS: 3 } });
 
@@ -292,9 +294,25 @@ const solidData = new Float32Array((nSolid + 1) * 12); solidData.set(Wd.solids.d
 const ibSolids = buf(solidData, BU.VERTEX);
 const ibChunk = Wd.chunks.map((c) => buf(c.data, BU.VERTEX)), ibProp = Wd.props.map((c) => buf(c.data, BU.VERTEX));
 const ibBig = buf(new Uint8Array(Wd.big.buf), BU.VERTEX), ibBigF = buf(new Uint8Array(Wd.bigF.buf), BU.VERTEX), ibSmall = buf(new Uint8Array(Wd.small.buf), BU.VERTEX);
-const ibFish = buf(Wd.fish, BU.VERTEX), ibManta = buf(Wd.mantas, BU.VERTEX), ibBubbles = buf(Wd.bubbles, BU.VERTEX), ibSnowB = buf(Wd.snow, BU.VERTEX);
-const ibGl = buf(Wd.glints, BU.VERTEX), nGl = Wd.glints.length / 8;
-const nFish = Wd.fish.length / 8, nManta = Wd.mantas.length / 8, nBub = Wd.bubbles.length / 8, nSnow = Wd.snow.length / 4;
+// K-6 compat: sprite/anim instance data widened to the 36-byte records the layouts above expect
+const widen = (src, per) => {
+  const n = src.length / per, ab = new ArrayBuffer(n * 36), f = new Float32Array(ab);
+  for (let k = 0; k < n; k++) for (let j = 0; j < per; j++) f[k * 9 + j] = src[k * per + j];
+  return { ab, n };
+};
+const wFish = widen(Wd.fish, 8), wManta = widen(Wd.mantas, 8), wBub = widen(Wd.bubbles, 8), wSnow = widen(Wd.snow, 4), wGl = widen(Wd.glints, 8);
+// letter dots (glints near a letter centre): constellation stars — bigger, self-lit, no water
+// extinction; without this they are ~2 px specks lost in the murk at 40 m (T-06, cf. K-8)
+{
+  const f = new Float32Array(wGl.ab);
+  for (let k = 0; k < wGl.n; k++) {
+    const x = f[k * 9], y = f[k * 9 + 1], z = f[k * 9 + 2];
+    for (const l of Wd.letters) if (Math.hypot(x - l[0], y - l[1], z - l[2]) < 3.4) { f[k * 9 + 6] = 0.5; f[k * 9 + 7] = 1; break; }
+  }
+}
+const ibFish = buf(new Uint8Array(wFish.ab), BU.VERTEX), ibManta = buf(new Uint8Array(wManta.ab), BU.VERTEX), ibBubbles = buf(new Uint8Array(wBub.ab), BU.VERTEX), ibSnowB = buf(new Uint8Array(wSnow.ab), BU.VERTEX);
+const ibGl = buf(new Uint8Array(wGl.ab), BU.VERTEX), nGl = wGl.n;
+const nFish = wFish.n, nManta = wManta.n, nBub = wBub.n, nSnow = wSnow.n;
 const MANTA = meshes[12], FISH = meshes[13];
 // gift: corals and sponges the friend plants (key G), kept in this browser; each grows to full size over two weeks
 const PKEY = 'abyssalGift' + GSEED, PMAX = 80, plantData = new Float32Array(PMAX * 12), ibPlant = device.createBuffer({ size: PMAX * 48, usage: BU.VERTEX | BU.COPY_DST });

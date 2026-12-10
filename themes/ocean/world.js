@@ -6,7 +6,7 @@ import { device, Q, mod, buf, tex, BU, TU } from '../../core/gpu.js';
 import { LV, WATER, SHADOW } from '../../core/quality.js';
 import {
   scenePipe, shadowPipe, drawCells, sRep, sClamp, sCmp, tShadow, pMip16, pMip8, blitBG, colorAtt, bg0s,
-  setSceneTextures, onResize, vbSolid, ibSolid, ibLeaf, ibAnim, ibBub, ibSnow, uboW, setFirstPassStamp,
+  setSceneTextures, onResize, vbSolid, ibSolid, ibLeaf, ibAnimL, uboW, setFirstPassStamp,
 } from '../../core/render.js';
 import { F, CX, CY, CZ, YAW, VX, VY, VZ, MX, MY, MZ, setCollider } from '../../core/camera.js';
 import { qAxis } from '../../core/geometry.js';
@@ -25,13 +25,13 @@ export async function buildOceanWorld(ctx) {
   const pLeaf5 = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 5 } });
   const pLeafS = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 3, FAR: 70 } });
   const pLeafF = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 3 } });
-  const pFish = scenePipe(mAnim, 'vsFish', 'fsFish', [vbSolid, ibAnim]);
-  const pManta = scenePipe(mAnim, 'vsManta', 'fsManta', [vbSolid, ibAnim]);
+  const pFish = scenePipe(mAnim, 'vsFish', 'fsFish', [vbSolid, ibAnimL]);
+  const pManta = scenePipe(mAnim, 'vsManta', 'fsManta', [vbSolid, ibAnimL]);
   const pSurf = scenePipe(mSurf, 'vs', 'fs', [], { strip: true }), pBack = scenePipe(mSurf, 'vsB', 'fsB', [], { strip: true });
-  const pBub = scenePipe(mSpr, 'vsBub', 'fsBub', [ibBub], { strip: true, blend: { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } } });
+  const pBub = scenePipe(mSpr, 'vsBub', 'fsBub', [ibLeaf], { strip: true, dw: true, blend: { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } } });
   const ADD = { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'one', dstFactor: 'one' } };
-  const pSnow = scenePipe(mSpr, 'vsSnow', 'fsSnow', [ibSnow], { strip: true, blend: ADD });
-  const pGl = scenePipe(mLeaf, 'vsGl', 'fsGl', [ibBub], { strip: true, blend: ADD, constants: { ROWS: 7 } });
+  const pSnow = scenePipe(mSpr, 'vsSnow', 'fsSnow', [ibLeaf], { strip: true, blend: ADD, dw: true });
+  const pGl = scenePipe(mLeaf, 'vsGl', 'fsGl', [ibLeaf], { strip: true, blend: ADD, dw: true, constants: { ROWS: 7 } });
   const pSolidSh = shadowPipe(mSolid, 'vs', [vbSolid, ibSolid]), pTerrSh = shadowPipe(mSolid, 'vs', [vbSolid, ibSolid], { cull: 'front' });
   const pLeafSh = shadowPipe(mLeaf, 'vs', [ibLeaf], { strip: true, constants: { ROWS: 3 } });
 
@@ -161,9 +161,27 @@ export async function buildOceanWorld(ctx) {
   const big = pack(L.big), bigF = pack(L.big, 2, 1.5), small = pack(L.small);
   const ibBig = buf(new Uint8Array(big.buf), BU.VERTEX), ibBigF = buf(new Uint8Array(bigF.buf), BU.VERTEX), ibSmall = buf(new Uint8Array(small.buf), BU.VERTEX);
   const ibChunk2 = chunks.map((c) => buf(c.data, BU.VERTEX)), ibProp2 = props.map((c) => buf(c.data, BU.VERTEX));
-  const ibFish = buf(L.fish, BU.VERTEX), ibManta = buf(L.mantas, BU.VERTEX), ibBubbles = buf(L.bubbles, BU.VERTEX), ibSnowB = buf(L.snow, BU.VERTEX);
-  const ibGl = buf(L.glints, BU.VERTEX), nGl = L.glints.length / 8;
-  const nFish = L.fish.length / 8, nManta = L.mantas.length / 8, nBub = L.bubbles.length / 8, nSnow = L.snow.length / 4;
+  // sprite/anim instance data widened to 36-byte leaf-format records (shared sprite layout; the
+  // 12-09 sprite deaths were depthWrite:false poisoning, not the stride — K-6, fixed with dw:true)
+  const widen = (src, per) => {
+    const n = src.length / per, ab = new ArrayBuffer(n * 36), f = new Float32Array(ab);
+    for (let k = 0; k < n; k++) for (let j = 0; j < per; j++) f[k * 9 + j] = src[k * per + j];
+    return { ab, n };
+  };
+  const wFish = widen(L.fish, 8), wManta = widen(L.mantas, 8), wBub = widen(L.bubbles, 8), wSnow = widen(L.snow, 4), wGl = widen(L.glints, 8);
+  // letter dots (glints near a letter centre): constellation stars — bigger, self-lit, no water
+  // extinction; without this they are ~2 px specks lost in the murk at 40 m (T-06, cf. K-8)
+  {
+    const f = new Float32Array(wGl.ab);
+    for (let k = 0; k < wGl.n; k++) {
+      const x = f[k * 9], y = f[k * 9 + 1], z = f[k * 9 + 2];
+      for (const l of L.letters) if (hypot(x - l[0], y - l[1], z - l[2]) < 3.4) { f[k * 9 + 6] = 0.5; f[k * 9 + 7] = 1; break; }
+    }
+  }
+  const ibFish = buf(new Uint8Array(wFish.ab), BU.VERTEX), ibManta = buf(new Uint8Array(wManta.ab), BU.VERTEX);
+  const ibBubbles = buf(new Uint8Array(wBub.ab), BU.VERTEX), ibSnowB = buf(new Uint8Array(wSnow.ab), BU.VERTEX);
+  const ibGl = buf(new Uint8Array(wGl.ab), BU.VERTEX), nGl = wGl.n;
+  const nFish = wFish.n, nManta = wManta.n, nBub = wBub.n, nSnow = wSnow.n;
   const MANTA = meshes[12], FISH = meshes[13];
   const Wd = { solids: L.solids, chunks, props, big, bigF, small, glints: L.glints, bubbles: L.bubbles, snow: L.snow, chest: L.chest, letters: L.letters };
   if (__DEV__) window.__WDC = () => ({ big: big.n, bigF: bigF.n, small: small.n, chunks: chunks.map((c) => c.n), props: props.map((c) => c.n), glints: Wd.glints.length / 8 });

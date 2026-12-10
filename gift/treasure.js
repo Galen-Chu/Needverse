@@ -8,6 +8,7 @@ export function makeTreasure(layout, theme, collect) {
   const names = theme.meta.names, sc = theme.meta.scale;
   const t = theme.treasure();
   let cardOn = false, lockNear = false, state = collect.remaining === 0 ? 'unlocked' : 'locked';
+  theme.setTreasureState(state);   // a restored save must light the casket up without a transition (no-op in ocean)
   const frame = (inMenu) => {
     const dx = F[CX] - t.position[0], dy = F[CY] - t.position[1], dz = F[CZ] - t.position[2];
     const near = dx * dx + dy * dy + dz * dz < (cardOn || lockNear ? (sc.cardRadius * 1.556) ** 2 : (sc.cardRadius * 0.994) ** 2) && !inMenu;

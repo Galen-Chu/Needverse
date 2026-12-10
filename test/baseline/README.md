@@ -2,6 +2,10 @@
 
 這些檔案是「重構前」的海洋版，用 `spec/gifts/utage.js` 的內容建置後截下的基準。重構後的 `dist/utage.html` 必須產生完全相同的截圖與座標，才算通過關卡 1（SA 13、`CHECKLIST.md`）。
 
+> **2026-12-09 重新基準**：本機 Chrome 更新（158.0.8127.108，資料夾日期 12-04）改變了字型點陣化與 SwiftShader 捨入，舊基準（12-07 產生）自 12-09 起無法由任何建置重現。驗證：重構前 reference 與重構後建置在 12-09 仍彼此逐位元組相同（6 個景點 0 diff），故關卡 1 準則（重構後 == 重構前）成立，改以 12-09 的 reference 輸出重新基準。受影響：`shots/day0-*`（選單維持已知 F-17 文字差異）、`shots/day365-*`、`layout.json`（T/A/G/E 座標隨字型點陣化漂移；U、寶箱、6 景點、種子不變）。詳見 `docs/DECISIONS.md` K-5。
+
+> **2026-12-10 第三次重新基準**：K-6 修復（sprite 管線 `dw:true`）與 K-8 字母強化以對稱補丁套進 reference（`test/legacy`），重拍前先驗證等價：重構側 vs patched reference 在 day0 六景點、day365 景點 1/5、卡片全部 0 diff（選單維持 F-17 已知文字差異；正式建置亦驗證）。本次基準即為該 patched reference 的輸出；同建置兩次獨立截圖交叉比對 0 diff（frozen 決定論）。`layout.json` 不變（K-6/K-8 補丁只在渲染層，不動 layout 生成）。詳見 `docs/DECISIONS.md` K-6/K-8。
+
 ## 檔案
 
 | 檔案 | 內容 |

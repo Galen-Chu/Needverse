@@ -21,6 +21,7 @@ export async function initGPU(canvas) {
   });
   ctx = canvas.getContext('webgpu'), FMT = navigator.gpu.getPreferredCanvasFormat();
   Q = device.queue;
+  if (__DEV__) window.__dev = device; // test hook: error scopes + limits inspection (SA 11.3)
 }
 
 export const HDR = 'rgba16float', DEPTH = 'depth32float';

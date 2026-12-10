@@ -58,3 +58,22 @@ schema 允許 `medium.glow`（0–1）；實作為 `scenePrologue` 的 `MGLOW` �
 
 ### K-4 `?q=low` 是新功能
 舊版沒有畫質 URL 參數（比對基準時誤用會造成 Low vs High 的假差異）。重構版依 SA 11.3 支援 `?q=low`／`#low`。
+
+### K-5 環境漂移與重新基準（2026-12-09）
+12-08 晚間截圖與 12-09 早上開始出現全面回歸（選單平均差 ~12、景點數／255）：本機 Chrome 於其間更新（158.0.8127.108，安裝資料夾日期 12-04），字型點陣化與 SwiftShader 浮點捨入隨之改變。調查結論：
+1. 渲染器本身位元級確定——同一建置當日重跑 0 diff（12-08 acc0 == 12-09 ocA == ocB）。
+2. 12-09 的重構前 reference 重拍（base-\*）與重構後建置逐位元組相同（6 景點 0 diff；選單僅 F-17 已知文字差異），關卡 1 準則「重構後 == 重構前」在 12-09 環境下成立。
+3. `layout.json` 的 T/A/G/E 字母座標隨字型點陣化漂移（字母放置迴圈對每個 alpha≥140 的字形像素消耗 `rnd()`，見 K-3）；U、寶箱、6 景點、種子不受影響。
+處理：以 12-09 的 reference 輸出重新基準 `test/baseline`（day0/day365 截圖與 layout.json），程序見 `test/baseline/README.md`。日後若再出現「兩建置相同但與基準不同」的全體差異，先比對 Chrome 版本再重拍基準，勿誤判為程式回歸。
+
+### K-6 SwiftShader 對 `depthWriteEnabled:false` 管線的靜默棄繪（2026-12-10 定案）
+12-09 重新基準後太空主題 sprite 全數不渲染。最初理論（32/36-byte stride 重打包觸發 SwiftShader 錯誤）**已被推翻**：受控矩陣實驗（blend × depthWrite 四象限，相同 36-byte buffer）顯示真正的變因是 depthWrite——`dw:false` 管線在同一 pass 中、**只要先前已有 dw:false 繪製跑過**，之後的 dw:false 繪製全部靜默不柵格化（毒化累積；最早的幾筆仍正常）。`b0=ADD+dwF` 死、`b1=ADD+dwT` 活、`b2=noADD+dwF` 死、`b3=noADD+dwT` 活；skip 掉所有 dw:false 家族後 dw:false canary 復活。blend 無辜。當初支持 stride 理論的 v5 canary（+44.7）是單次不可重現的異常，成因不明，已註記不採信。
+處理：所有加成 sprite 管線改 `dw:true`（`scenePipe` 的 `dw` 選項）。代價：sprite 之間有了深度遮擋（視覺上可接受，發光體互相遮擋自然）；且關卡 2 期間才發現主題亮度是針對「半死渲染器」調的——全部 sprite 恢復後潛航視角全白（357k/360k 亮點），已重新調校 exposure（fsC ×5→×0.2、fil ×6→×0.35、rays ×0.8→×0.35，見 K-8）。正確架構（solids pass 後、`loadOp:'load'` 的第二個 additive pass + dw:false）留待未來環境修復後評估，現階段 workaround 足夠。
+
+### K-7 字母視線淨空（太空主題，2026-12-10）
+共享 layout 只對 **kelp** 做字母視線淨空（`kelpAt` 評分）；太空主題的遮蔽者是小行星（solids/chunks/props 實例），layout 不知情。太空 `world.js` 在打包時對每顆字母星點建「最近視點→星點」視線錐（星點端 1.3m、視點端 3.2m），剔除球體（`sc×1.6`）與錐相交的岩塊實例。不改 layout、不改海洋。T-06 相機（視點往字母 6m）在錐軸上，同時覆蓋遊戲內行走視角。
+
+### K-8 太空主題字母可讀性（2026-12-10）
+字母星點原生 0.06–0.09m、通用 sparkle 處理（尺寸×1.5、`lit=.3+1.1·gasv`、`glowFade`）在亮星雲背景下不可讀。太空 repack 對字母點（距字母中心 3.4m 內的 glints，即 tail）改為 ~0.75m 全亮 constellation 星，並以 `b.z==1.0` 為旗標在 `fsP` 穿透氣體（`lit=1.35`、免 `glowFade`）、在 `vs` 加 `d×0.013` 距離上限防近距飽和。close-range 字母核心仍偏白，屬可接受美學瑕疵。海洋對稱處理：`b.z=0.5 + b.w=1` 旗標（自發光、免水體衰減、`d×0.011` 距離上限）；reference（test/legacy）同步修補（scenePipe dw 選項＋pBub/pSnow/pGl dw:true＋同 vsGl 星點分支＋wGl 字母補丁），使等值比較維持意義。
+海洋 T-06 附註：L0 'U'（40m）在最近視點被地形岩脊遮蔽（投影驗證：字母正確置中但像素全暗；±4–8m 側移皆暗；3m 近距清晰渲染 1260 亮點）。地形/solids 一直寫深度、幾何與 reference 共享 → 既有 layout 性質而非 dw 回歸；判定為條件通過（L1–L4 視點可見）。修正需改 layout（會破壞等值），故記錄不修。
+收尾驗證（2026-12-10）：對稱補丁後重構側 vs patched reference 於 day0 六景點、day365 景點 1/5、卡片全部 0 diff（選單維持 F-17 已知文字差異；day0/day365 直接在正式建置上驗證）。基準第三次重拍自 patched reference 輸出，同建置兩次獨立截圖交叉 0 diff（frozen 決定論）。太空測試組全過：T-11（ocean dev == space dev == 語意基準）、behavior 31 項、T-04 超集、T-09 選單三日文字、T-06 五字母截圖對 strip 前版本 0 diff（掛鉤清除無渲染影響）。

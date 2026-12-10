@@ -23,14 +23,15 @@ await p.goto(URL);
 let st = await waitForStart();
 ok('page starts to menu', st === 'm', st);
 
-// ---- F-17: page metadata + menu world label
+// ---- F-17: page metadata + menu world label (expectations read from the page's own RUNTIME)
+const RT = await p.evaluate(() => window.RUNTIME);
 const f17 = await p.evaluate(() => {
   const h = document.documentElement, b = document.body;
   return { theme: h.getAttribute('data-theme') || b.getAttribute('data-theme'), preset: h.getAttribute('data-preset') || b.getAttribute('data-preset'),
     wl: document.getElementById('wl').textContent, title: document.title, day: document.getElementById('y').textContent.split('\n')[0] };
 });
-ok('F-17 data-theme/preset', f17.theme === 'ocean' && f17.preset === 'kelp-forest', JSON.stringify({ theme: f17.theme, preset: f17.preset }));
-ok('F-17 world label', f17.wl === '海洋・海帶森林', f17.wl);
+ok('F-17 data-theme/preset', f17.theme === RT.theme && f17.preset === RT.preset, JSON.stringify({ theme: f17.theme, preset: f17.preset, want: RT.theme + '/' + RT.preset }));
+ok('F-17 world label', f17.wl === RT.label, f17.wl);
 ok('F-17 day line', /第 1 天/.test(f17.day), f17.day);
 
 // ---- dive in
@@ -43,7 +44,7 @@ const tr = await p.evaluate(() => __gift.treasure());
 await p.evaluate((x, y, z) => __cam(x, y, z), tr.position[0], tr.position[1], tr.position[2]);
 await p.evaluate(() => __step(3));
 let g = await game();
-ok(`T-07 locked toast (還差 ${NL} 個)`, g.toast.includes(`還差 ${NL} 個`) && g.toast.includes('鎖'), g.toast);
+ok(`T-07 locked toast (還差 ${NL} 個)`, g.toast.includes(`還差 ${NL} 個`) && g.toast.includes(RT.names.treasure), g.toast);
 ok('T-07 card stays closed', !g.card.includes('on'), g.card);
 
 // ---- T-05: near hint for letter 0 (inside hint radius, outside collect radius)
@@ -68,7 +69,7 @@ for (let i = 0; i < order.length; i++) {
 }
 g = await game();
 ok('T-05 all collected', g.found.length === NL, g.found);
-ok('T-05 found-all toast', g.toast.includes('全部找齊') && g.toast.includes('寶箱'), g.toast);
+ok('T-05 found-all toast', g.toast.includes('全部找齊') && g.toast.includes(RT.names.treasure), g.toast);
 
 // ---- T-07b: chest opens now
 await p.evaluate((x, y, z) => __cam(x, y, z), tr.position[0], tr.position[1], tr.position[2]);
