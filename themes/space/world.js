@@ -20,6 +20,29 @@ const OVER = { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha'
 
 export async function buildSpaceWorld(ctx) {
   const L = ctx.layout, params = ctx.params, extra = params.extra ?? {};
+
+  // ---------------------------------------------------------------- preset look factors (gate 3; mirrors bring the ocean densities, SA 9.4)
+  // nebula-sea resolves every factor to identity — the filters are no-ops there (gate-2 equality).
+  const PC = params.columns ?? {}, VI = params.visitors ?? {};
+  const h32 = (x, z, y) => { let h = (Math.imul(round(x * 8) + 0x9e3779b9, 0x85ebca6b) ^ Math.imul(round(z * 8) + 0xc2b2ae35, 0x27d4eb2f) ^ Math.imul(round(y * 8) + 0x8fe9d1b, 0x165667b1)) | 0; h = Math.imul(h ^ (h >>> 15), 0x2545f491); return ((h ^ (h >>> 13)) >>> 0) / 4294967296; };
+  const filD = min(PC.density ?? 1, 1);   // filament columns above 1 is clamped (reference maximum)
+  if (filD < 1) {
+    const kc = []; for (let i = 0; i < L.kcols.length; i += 5) if (h32(L.kcols[i], L.kcols[i + 1], 0) < filD) for (let j = 0; j < 5; j++) kc.push(L.kcols[i + j]);
+    L.kcols = kc;
+    const thin = (cells) => cells.map((a) => { const o = []; for (let i = 0; i < a.length; i += 12) if (h32(a[i], a[i + 2], a[i + 1]) < filD) for (let j = 0; j < 12; j++) o.push(a[i + j]); return o; });
+    L.big = thin(L.big); L.small = thin(L.small);
+  }
+  // pulsar (secondary setpiece, cluster-reef / black-hole-abyss): a large fast-twinkling star hung
+  // above the statue site — the mirror of deep-canyon's vent position (SA 9.4). v1: shape-first dot.
+  if ((params.setpieces?.secondary ?? []).some((s) => s && s.kind === 'pulsar')) {
+    const st = L.solids.ranges[10] && L.solids.ranges[10][1] ? L.solids.ranges[10][0] : -1;
+    if (st >= 0) {
+      const px = L.solids.data[st * 12], py = L.solids.data[st * 12 + 1], pz = L.solids.data[st * 12 + 2];
+      const g = new Float32Array(L.glints.length + 8);
+      g.set(L.glints); g.set([px, py + 26, pz, 0.9, 0.13, 0.27, 0.55, 0], L.glints.length);
+      L.glints = g;
+    }
+  }
   const S = spaceShaders(params, ctx.goff);
 
   // ---------------------------------------------------------------- shared bind group layouts
@@ -240,7 +263,14 @@ export async function buildSpaceWorld(ctx) {
   const wFish = widen(L.fish, 8), wManta = widen(L.mantas, 8), wBub = widen(L.bubbles, 8), wSnow = widen(L.snow, 4);
   const ibFish = buf(new Uint8Array(wFish.ab), BU.VERTEX), ibManta = buf(new Uint8Array(wManta.ab), BU.VERTEX);
   const ibBubbles = buf(new Uint8Array(wBub.ab), BU.VERTEX), ibSnowB = buf(new Uint8Array(wSnow.ab), BU.VERTEX);
-  const nFish = wFish.n, nManta = wManta.n, nBub = floor(wBub.n * (params.particles?.bubbles ?? 0.4)), nSnow = wSnow.n;
+  // visitor caps (SA 7.3; schools are consecutive records sharing a centre — count groups, keep whole ones)
+  let nFish = wFish.n;
+  { const cap = VI.small ?? 12;
+    if (cap < 12) { const f = new Float32Array(wFish.ab); let gr = 0, kept = 0, cx = NaN, cy = NaN;
+      for (let k = 0; k < wFish.n; k++) { const x = f[k * 8], y = f[k * 8 + 1]; if (x !== cx || y !== cy) { cx = x; cy = y; gr++; } if (gr > cap) break; kept++; }
+      nFish = kept; } }
+  const nManta = min(wManta.n, VI.large ?? 8);
+  const nBub = floor(wBub.n * (params.particles?.bubbles ?? 0.4)), nSnow = wSnow.n;
   if (__DEV__) window.__WDC = () => ({ fil: big.n + bigF.n, stars: small.n + pebbles.n, chunks: chunks.map((c) => c.n), props: props.map((c) => c.n), glints: nGl, fish: nFish, mantas: nManta });
 
   // gift: protostars the friend plants (key G), kept in this browser; each grows to full size over two weeks

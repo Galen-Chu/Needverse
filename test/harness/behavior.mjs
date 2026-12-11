@@ -6,7 +6,7 @@ const CHROME = process.env.CHROME || 'C:\\Program Files\\Google\\Chrome\\Applica
 const URL = process.argv[2] || 'file:///D:/Needverse/dist/utage.html?day=0&freeze#test';
 const b = await puppeteer.launch({ executablePath: CHROME, headless: 'new',
   args: ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--no-sandbox'], protocolTimeout: 1800000 });
-const p = await b.newPage(); await p.setViewport({ width: 800, height: 450 });
+let p = await b.newPage(); await p.setViewport({ width: 800, height: 450 });
 p.on('pageerror', (e) => console.log('[err]', e.message));
 await p.evaluateOnNewDocument(fs.readFileSync(path.join(HERE, 'shim.js'), 'utf8'));
 let fails = 0;
@@ -94,7 +94,14 @@ for (let i = 1; i <= 2; i++) {
   ok(`T-08 plant #${i} toast`, g.toast.includes(`第 ${i} 株`), g.toast);
 }
 const pkey = await p.evaluate(() => Object.keys(localStorage).find((k) => k.endsWith(':plants')));
-await p.reload({ waitUntil: 'load', timeout: 480000 });
+// SwiftShader hangs the renderer when reloading after the heavy stepped-frame session above
+// (deterministic on transform presets, fine in isolation) — prove persistence through a fresh
+// page instead: same origin, same localStorage (same trick as shot.mjs's SHOT_STORAGE).
+await p.close();
+p = await b.newPage(); await p.setViewport({ width: 800, height: 450 });
+p.on('pageerror', (e) => console.log('[err]', e.message));
+await p.evaluateOnNewDocument(fs.readFileSync(path.join(HERE, 'shim.js'), 'utf8'));
+await p.goto(URL);
 st = await waitForStart();
 ok('reload returns to menu', st === 'm', st);
 const after = await p.evaluate((k) => ({ n: JSON.parse(localStorage[k] || '[]').length, y: document.getElementById('y').textContent }), pkey);

@@ -6,6 +6,8 @@
 
 > **2026-12-10 第三次重新基準**：K-6 修復（sprite 管線 `dw:true`）與 K-8 字母強化以對稱補丁套進 reference（`test/legacy`），重拍前先驗證等價：重構側 vs patched reference 在 day0 六景點、day365 景點 1/5、卡片全部 0 diff（選單維持 F-17 已知文字差異；正式建置亦驗證）。本次基準即為該 patched reference 的輸出；同建置兩次獨立截圖交叉比對 0 diff（frozen 決定論）。`layout.json` 不變（K-6/K-8 補丁只在渲染層，不動 layout 生成）。詳見 `docs/DECISIONS.md` K-6/K-8。
 
+> **2026-12-11 第四次重新基準**：關卡 3 收尾重拍（reference 內容不變，同 patched reference）。過程中定案 K-10：截圖的**指令序列前綴**（`menu` 在不在景點之前）決定場景時間相位——等值比對雙側必須用相同序列（本次 kelp 正式建置以 `menu dive 1` 對 `day0-1` 得 0 diff；同前綴截圖跨日、跨 dev/正式建置皆逐位元組穩定）。`layout.json` 仍不變。
+
 ## 檔案
 
 | 檔案 | 內容 |

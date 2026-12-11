@@ -60,7 +60,7 @@ async function main() {
   const progress = (key, to, ms) => ui.say(PROG[key] ?? '', to, ms);
 
   await ui.say(L[0], 0.05, 300);
-  const layout = await computeLayout({ params: baseLayoutParams, goff: GOFF, day: GDAY, GKELP, GLUSH, grown, collectItems: GIFT.collect.items, GSCH, GMAN, progress });
+  const layout = await computeLayout({ params: baseLayoutParams, goff: GOFF, day: GDAY, GKELP, GLUSH, grown, collectItems: GIFT.collect.items, GSCH, GMAN, progress, transform: REGISTRY[GIFT.preset]?.transform ?? REGISTRY[REGISTRY[GIFT.preset]?.mirrors]?.transform ?? null });
   render.setZoneFactor(layout.zoneAt);
   await THEME.theme.build({ layout, params, preset: GIFT.preset, seed: GSEED, goff: GOFF, day: GDAY, growth: { GKELP, GLUSH }, plantMax: GIFT.plant?.max ?? 80, progress });
 

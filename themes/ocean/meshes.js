@@ -205,3 +205,24 @@ export function meshFish() {
   m.tri(a, b, c); m.tri(a, c, d);
   return m;
 }
+
+// deep-canyon large visitor (SA 7.3/7.4): a jellyfish bell with trailing tentacles.
+// Drawn through the manta pipeline/animation for now (glide instead of drift) — shape-first v1.
+export function meshJelly() {
+  const m = new Mesh(), NU = 36, M = 18, rings = [];
+  for (let j = 0; j <= NU; j++) {
+    const u = j / NU, rad = 0.62 * Math.sin(Math.pow(u, 0.72) * 1.35), y = 0.55 * Math.cos(Math.pow(u, 0.72) * 1.2) - 0.1;
+    const ring = [];
+    for (let k = 0; k < M; k++) { const a = k / M * TAU; ring.push(m.v(Math.cos(a) * rad, y, Math.sin(a) * rad)); }
+    rings.push(ring);
+  }
+  for (let j = 0; j < NU; j++) for (let k = 0; k < M; k++) { const k2 = (k + 1) % M; m.quad(rings[j][k], rings[j + 1][k], rings[j + 1][k2], rings[j][k2]); }
+  for (let t = 0; t < 7; t++) {
+    const a = t / 7 * TAU, r0 = 0.5, path = [];
+    for (let i = 0; i <= 6; i++) path.push([Math.cos(a) * r0 * (1 - i * 0.06), -0.06 - i * 0.22, Math.sin(a) * r0 * (1 - i * 0.06)]);
+    const n0 = m.p.length / 3;
+    m.tube(path, () => 0.028, 5, true);
+    for (let k = n0; k < m.aux.length; k++) m.aux[k] = Math.cos(a + 1.7) * 0.3;
+  }
+  return m;
+}

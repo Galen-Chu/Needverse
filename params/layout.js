@@ -127,16 +127,16 @@ export async function computeLayout(ctx) {
   const P = ctx.params, lm = P.landmarks;
   setGrid(CELLS, CELLW, OX, OZ);
 
-  await ctx.progress('field', 0.25, 1200);
   // ---------------------------------------------------------------- density grid on the GPU
-  let D;
-  {
-    const prims = primBuffer(lm);
+  // (reusable as a function: preset transforms rerun it on a transformed landmark list, gate 3 / SA 7.3)
+  const densify = async (lmL, pc) => {
+    await ctx.progress('field', pc, 1200);
+    const prims = primBuffer(lmL);
     const m = mod(W_DENS(ctx.goff)), p = device.createComputePipeline({ layout: 'auto', compute: { module: m, entryPoint: 'main' } });
     const size = NX * NY * NZ * 4;
     const u = new ArrayBuffer(48), uu = new Uint32Array(u), uf = new Float32Array(u);
     uu[0] = NX; uu[1] = NY; uu[2] = NZ; uf[4] = OX; uf[5] = OY; uf[6] = OZ; uf[7] = VS;
-    uu[8] = lm.pillars.length; uu[9] = lm.arches.length; uu[10] = lm.tunnels.length; uu[11] = lm.clearings.length;
+    uu[8] = lmL.pillars.length; uu[9] = lmL.arches.length; uu[10] = lmL.tunnels.length; uu[11] = lmL.clearings.length;
     const bu = buf(new Uint8Array(u), BU.UNIFORM), bp = buf(prims, BU.STORAGE);
     const bd = device.createBuffer({ size, usage: BU.STORAGE | BU.COPY_SRC }), br = device.createBuffer({ size, usage: BU.MAP_READ | BU.COPY_DST });
     const bg = device.createBindGroup({ layout: p.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: bu } }, { binding: 1, resource: { buffer: bd } }, { binding: 2, resource: { buffer: bp } }] });
@@ -145,29 +145,36 @@ export async function computeLayout(ctx) {
     e.copyBufferToBuffer(bd, 0, br, 0, size);
     Q.submit([e.finish()]);
     await br.mapAsync(GPUMapMode.READ);
-    D = new Float32Array(br.getMappedRange().slice(0));
+    const Dd = new Float32Array(br.getMappedRange().slice(0));
     br.unmap(); br.destroy(); bd.destroy();
     // rock connected to the seabed: each column's unbroken run up from the bottom is, and the rock above a gap
     // (overhangs, specks) is when it touches rock that is. What never connects is a speck of noise floating in
     // the water (surface nets would make it a small box), so it becomes water
-    const S = NX * NY, R = new Uint8Array(D.length), O = [1, -1, NX, -NX, S, -S], b = new Uint8Array(NX), L = [];
-    for (let i = 0; i < D.length;) { b.fill(1); for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++, i++) if (D[i] <= 0) b[x] = 0; else if (b[x]) R[i] = 1; else L.push(i); }
+    const S = NX * NY, R = new Uint8Array(Dd.length), O = [1, -1, NX, -NX, S, -S], b = new Uint8Array(NX), L = [];
+    for (let i = 0; i < Dd.length;) { b.fill(1); for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++, i++) if (Dd[i] <= 0) b[x] = 0; else if (b[x]) R[i] = 1; else L.push(i); }
     for (let k = 1; k; L.reverse()) { k = 0; for (const i of L) if (!R[i] && O.some((o) => R[i + o])) R[i] = k = 1; }
-    for (const i of L) if (!R[i]) D[i] = -D[i];
-  }
+    for (const i of L) if (!R[i]) Dd[i] = -Dd[i];
+    return Dd;
+  };
+  let D = await densify(lm, 0.25);
 
   await ctx.progress('mesh', 0.32, 400);
   // ---------------------------------------------------------------- surface of the base field (scatter positions)
-  const sn = surfaceNets(D, NX, NY, NZ), nv = sn.nv, gp = sn.pos;
-  const smp = sampler3(D, NX, NY, NZ);
-  const wp = new Float32Array(nv * 3), wn = new Float32Array(nv * 3);
-  for (let k = 0; k < nv; k++) {
-    const x = gp[k * 3], y = gp[k * 3 + 1], z = gp[k * 3 + 2], e = 0.8;
-    let nx = smp(x - e, y, z) - smp(x + e, y, z), ny = smp(x, y - e, z) - smp(x, y + e, z), nz = smp(x, y, z - e) - smp(x, y, z + e);
-    const l = hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
-    wp[k * 3] = OX + x * VS; wp[k * 3 + 1] = OY + y * VS; wp[k * 3 + 2] = OZ + z * VS;
-    wn[k * 3] = nx; wn[k * 3 + 1] = ny; wn[k * 3 + 2] = nz;
-  }
+  const surf = (Dd) => {
+    const snL = surfaceNets(Dd, NX, NY, NZ), nvL = snL.nv, gpL = snL.pos;
+    const smpL = sampler3(Dd, NX, NY, NZ);
+    const wpL = new Float32Array(nvL * 3), wnL = new Float32Array(nvL * 3);
+    for (let k = 0; k < nvL; k++) {
+      const x = gpL[k * 3], y = gpL[k * 3 + 1], z = gpL[k * 3 + 2], e = 0.8;
+      let nx = smpL(x - e, y, z) - smpL(x + e, y, z), ny = smpL(x, y - e, z) - smpL(x, y + e, z), nz = smpL(x, y, z - e) - smpL(x, y, z + e);
+      const l = hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
+      wpL[k * 3] = OX + x * VS; wpL[k * 3 + 1] = OY + y * VS; wpL[k * 3 + 2] = OZ + z * VS;
+      wnL[k * 3] = nx; wnL[k * 3 + 1] = ny; wnL[k * 3 + 2] = nz;
+    }
+    return { snL, smpL, wpL, wnL };
+  };
+  let sn, smp, wp, wn, nv;
+  { const S1 = surf(D); sn = S1.snL; smp = S1.smpL; wp = S1.wpL; wn = S1.wnL; nv = S1.snL.nv; }
 
   // viewpoints (y relative to the floor under it, resolved after generation like the legacy build)
   const POSES = P.viewpoints.map((p) => [...p]);
@@ -515,6 +522,69 @@ export async function computeLayout(ctx) {
   for (let j = 0; j < 512; j++) for (let i = 0; i < 512; i++) {
     const x = (i + 0.5) / 512 * 384 - 192, z = (j + 0.5) / 512 * 384 - 192, o = (i + 512 * j) * 4;
     gm[o] = magAt(x, z) * 255; gm[o + 2] = zoneP(x, z) * 255; gm[o + 3] = sstep(0.42, 0.6, fbm(x * 0.04, 3, z * 0.04, 3)) * 255;
+  }
+
+  // ---------------------------------------------------------------- preset terrain transform (gate 3, SA 7.3)
+  // Everything above ran on the reference (kelp-forest) field, so viewpoints, chest, letters and all
+  // scatter placements are the shared F-16 layout. A preset with `transform` now regenerates the field
+  // from a transformed landmark list for its own look and re-seats whatever sat ON the rock, band by
+  // band; the shared anchors keep their reference coordinates.
+  if (ctx.transform && (ctx.transform.landmarkTop || ctx.transform.overhang)) {
+    const tr = ctx.transform;
+    const FL = -44; // seabed the pillar prims stand on (VENTS / FLY reference floor); height scales about it
+    // Pillars intersecting a letter sightline corridor (nearest pose → letter, same intent as the
+    // kelp kelpAt clearing) keep their reference shape: a preset's look must never bury a
+    // constellation letter (T-06). Letters float 5-11 m above the floor, so a generous 2-D corridor.
+    const cones = [];
+    for (const lt of letters) {
+      let bp = POSES[0], bd = 1e9;
+      for (const q of POSES) { const d0 = hypot(q[0] - lt[0], q[2] - lt[2]); if (d0 < bd) { bd = d0; bp = q; } }
+      cones.push([bp[0], bp[2], lt[0], lt[2]]);
+    }
+    const nearSight = (x, z, r) => cones.some((c) => {
+      const abx = c[2] - c[0], abz = c[3] - c[1];
+      const t = clamp(((x - c[0]) * abx + (z - c[1]) * abz) / (abx * abx + abz * abz || 1), 0, 1);
+      const dx = c[0] + abx * t - x, dz = c[1] + abz * t - z;
+      const rr = 14 + r;
+      return dx * dx + dz * dz < rr * rr;
+    });
+    const lm2 = { ...lm, pillars: lm.pillars.map((p) => {
+      if (nearSight((p[0] + p[2]) / 2, (p[1] + p[3]) / 2, p[4])) return p;
+      return [p[0], p[1], p[2], p[3], p[4], FL + (p[5] - FL) * (1 + (tr.landmarkTop ?? 0)), p[6] * (tr.overhang ?? 1), p[7]];
+    }) };
+    const D2 = await densify(lm2, 0.97);
+    const S2 = surf(D2);
+    const colCache = new Map();
+    const floorsOf = (Dx, x, z) => {
+      const key = clamp(round((x - OX) / VS), 1, NX - 2) + NX * clamp(round((z - OZ) / VS), 1, NZ - 2);
+      const ck = Dx === D ? key : -1 - key;
+      let flr = colCache.get(ck);
+      if (!flr) {
+        const ix = key % NX, iz = (key / NX) | 0;
+        flr = []; let ceil = 3;
+        for (let gy = NY - 2; gy >= 0; gy--) {
+          const d = Dx[gi(ix, gy, iz)], da = Dx[gi(ix, gy + 1, iz)];
+          if (da <= 0 && d > 0) { const y = OY + (gy + d / (d - da)) * VS; flr.push(y, min(ceil, 0) - y); } else if (da > 0 && d <= 0) ceil = OY + (gy + 0.5) * VS;
+        }
+        colCache.set(ck, flr);
+      }
+      return flr;
+    };
+    const dy = (x, y, z) => {
+      const f1 = floorsOf(D, x, z), f2 = floorsOf(D2, x, z);
+      let bi = 0, bd = 1e9;
+      for (let i = 0; i < f1.length; i += 2) { const d0 = abs(f1[i] - y); if (d0 < bd) { bd = d0; bi = i; } }
+      return bi < f2.length ? f2[bi] - f1[bi] : 0;
+    };
+    const reseat12 = (a) => { for (let i = 0; i < a.length; i += 12) a[i + 1] += dy(a[i], a[i + 1], a[i + 2]); };
+    for (const a of solids) if (a) reseat12(a);
+    for (const fam of props) for (const c of fam) reseat12(c);
+    for (const fam of chunks) for (const c of fam) reseat12(c);
+    for (let i = 0; i < big.length; i++) reseat12(big[i]);
+    for (let i = 0; i < small.length; i++) reseat12(small[i]);
+    for (let i = 0; i < kcols.length; i += 5) { const d = dy(kcols[i], kcols[i + 2], kcols[i + 1]); kcols[i + 2] += d; kcols[i + 3] += d; }
+    for (let i = 0; i < bubbles.length; i += 8) { const d = dy(bubbles[i], bubbles[i + 1], bubbles[i + 2]); bubbles[i + 1] += d; bubbles[i + 6] -= d; }
+    D = D2; sn = S2.snL; smp = S2.smpL; wp = S2.wpL; wn = S2.wnL;
   }
 
   const sol = { data: [], ranges: [] }; let si = 0;

@@ -5,20 +5,25 @@ import { WGSL_NOISE } from '../../core/noise.js';
 import { LV, WATER, RAYN, AA } from '../../core/quality.js';
 
 // shared scene functions beyond the core prologue: caustics, sunlight, skylight volume, zone tint, fog
-const O_FNS = /*wgsl*/`
+// shallowCaustics (coral-reef, SA 7.3): brighter caustics that reach deeper; kelp injects the legacy
+// literals so its WGSL text is unchanged (gate-1 equality).
+const oFns = (extra = {}) => {
+  const SC = !!extra.shallowCaustics;
+  const G1 = SC ? '9.' : '5.', G2 = SC ? '4.68' : '2.6', F0 = SC ? '60.' : '35.', F1 = SC ? '125.' : '100.';
+  return /*wgsl*/`
 fn cuv(p: vec3f) -> vec2f { return p.xz - g.sun.xz * (p.y / g.sun.y); }
 fn caus(p: vec3f, d: f32) -> vec3f {
   let q = cuv(p);
   let o = vec2f(.004, .0025);
   let a = vec3f(textureSample(tW, sR, q / 3.3 + o).r, textureSample(tW, sR, q / 3.3).r, textureSample(tW, sR, q / 3.3 - o).r);
   let b = textureSample(tW, sR, q.yx / 6.9 + .37).r;
-  let c = min(pow(a, vec3f(2.3)) * 5. * (.45 + b * 1.3), vec3f(4.));
-  return mix(c, vec3f(.33), ss(35., 100., d));
+  let c = min(pow(a, vec3f(2.3)) * ${G1} * (.45 + b * 1.3), vec3f(4.));
+  return mix(c, vec3f(.33), ss(${F0}, ${F1}, d));
 }
 fn caus2(p: vec3f, d: f32) -> f32 {
   let q = cuv(p);
-  let c = min(pow(textureSample(tW, sR, q / 4.1).r, 1.4) * 2.6 * (.45 + textureSample(tW, sR, q.yx / 6.9 + .37).r * 1.3), 2.6);
-  return mix(c, .33, ss(35., 100., d));
+  let c = min(pow(textureSample(tW, sR, q / 4.1).r, 1.4) * ${G2} * (.45 + textureSample(tW, sR, q.yx / 6.9 + .37).r * 1.3), 2.6);
+  return mix(c, .33, ss(${F0}, ${F1}, d));
 }
 fn sunE(y: f32, z: f32) -> vec3f { return SUNC * exp(kd(z) * (min(y, 0.) / g.sun.y)) * (.5 + .5 * sat(-y / 30.)); }
 fn vol(p: vec3f) -> vec4f { return textureSampleLevel(tV, sC, (p - vec3f(-192., -56., -192.)) / vec3f(384., 60., 384.), 0.); }
@@ -34,10 +39,11 @@ fn fog(c: vec3f, wp: vec3f, z: f32) -> vec3f {
   return c * exp(-sg(z) * d) * ss(230., 185., d) + fogIn(g.cam.xyz, rd, d, z, g.sun.xyz) * (.58 + .42 * vol(g.cam.xyz + rd * min(d, 150.)).g);
 }
 `;
+};
 
 export const oceanShaders = (params, goff, o = {}) => {
   const { S_G, S_B } = scenePrologue(params, { low: LV > 1, shadow: o.shadow ?? 2048 });
-  const SB = S_B + O_FNS;
+  const SB = S_B + oFns(params.extra);
 
   // ---------------------------------------------------------------- solid meshes (terrain, rocks, set pieces, sponges, coral)
   const W_SOLID = SB + /*wgsl*/`

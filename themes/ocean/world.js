@@ -11,11 +11,49 @@ import {
 import { F, CX, CY, CZ, YAW, VX, VY, VZ, MX, MY, MZ, setCollider } from '../../core/camera.js';
 import { qAxis } from '../../core/geometry.js';
 import { oceanShaders } from './shaders.js';
-import { meshChunk, meshLathe, meshCoral, meshTubes, meshFluke, meshShip, meshManta, meshFish } from './meshes.js';
+import { meshChunk, meshLathe, meshCoral, meshTubes, meshFluke, meshShip, meshManta, meshFish, meshJelly } from './meshes.js';
 
 export async function buildOceanWorld(ctx) {
   const L = ctx.layout, params = ctx.params;
   const S = oceanShaders(params, ctx.goff, { shadow: SHADOW });
+
+  // ---------------------------------------------------------------- preset look factors (gate 3, SA 7.3)
+  // kelp-forest resolves every factor to identity, so all filters below are no-ops there (gate-1 equality).
+  // Filters are deterministic position hashes: no rng is consumed, day-to-day growth stays consistent.
+  const EX = params.extra ?? {}, PC = params.columns ?? {}, VI = params.visitors ?? {}, PA = params.particles ?? {};
+  const kelpD = min(PC.density ?? 1, 1);   // above 1 is clamped: the shared layout already grows the reference maximum
+  const h32 = (x, z, y) => { let h = (Math.imul(round(x * 8) + 0x9e3779b9, 0x85ebca6b) ^ Math.imul(round(z * 8) + 0xc2b2ae35, 0x27d4eb2f) ^ Math.imul(round(y * 8) + 0x8fe9d1b, 0x165667b1)) | 0; h = Math.imul(h ^ (h >>> 15), 0x2545f491); return ((h ^ (h >>> 13)) >>> 0) / 4294967296; };
+  if (kelpD < 1) {
+    const kc = []; for (let i = 0; i < L.kcols.length; i += 5) if (h32(L.kcols[i], L.kcols[i + 1], 0) < kelpD) for (let j = 0; j < 5; j++) kc.push(L.kcols[i + j]);
+    L.kcols = kc;
+    const thin = (cells) => cells.map((a) => { const o = []; for (let i = 0; i < a.length; i += 12) if (h32(a[i], a[i + 2], a[i + 1]) < kelpD) for (let j = 0; j < 12; j++) o.push(a[i + j]); return o; });
+    L.big = thin(L.big); L.small = thin(L.small);
+  }
+  // cluster multipliers above 1 (coral-reef, SA 7.3): duplicate records with deterministic hash
+  // jitter — no rng stream is consumed, growth stays day-consistent. onRock above 1 is clamped
+  // (props already get clusters.density); carpet drives the small ground-cover records.
+  const CL = params.clusters ?? {};
+  const dup = (cells, f) => {
+    if (f <= 1) return cells;
+    return cells.map((a) => {
+      const o = [...a];
+      for (let i = 0; i < a.length; i += 12) {
+        const k = floor(f - 1 + h32(a[i] + 7.3, a[i + 2], a[i + 1]));
+        for (let c = 1; c <= k; c++) {
+          const jx = (h32(a[i] + c * 13.7, a[i + 2], a[i + 1]) - 0.5) * 4, jz = (h32(a[i], a[i + 2] + c * 29.1, a[i + 1]) - 0.5) * 4;
+          o.push(a[i] + jx, a[i + 1], a[i + 2] + jz);
+          for (let j = 3; j < 12; j++) o.push(a[i + j]);
+        }
+      }
+      return o;
+    });
+  };
+  if ((CL.density ?? 1) > 1) L.props = L.props.map((fam) => dup(fam, CL.density));
+  if ((CL.carpet ?? 1) > 1) L.small = dup(L.small, CL.carpet);
+  // wreck (mesh 11) / whale-statue (mesh 10) toggles: instance ranges emptied, positions stay in the buffer
+  const SR = L.solids.ranges.map((r) => [...r]);
+  if (!(EX.wreck ?? true) && SR[11]) SR[11] = [SR[11][0], 0];
+  if (!(EX.statue ?? true) && SR[10]) SR[10] = [SR[10][0], 0];
 
   // ---------------------------------------------------------------- pipelines
   const mSolid = mod(S.W_SOLID), mLeaf = mod(S.W_LEAF), mAnim = mod(S.W_ANIM), mSurf = mod(S.W_SURF), mSpr = mod(S.W_SPR);
@@ -121,7 +159,7 @@ export async function buildOceanWorld(ctx) {
     meshLathe([[0, 0, 0.5], [0.2, 0, 0.6], [0.26, 0.5, 0.85], [0.4, 1.25, 1], [0.4, 1.42, 1], [0.33, 1.48, 0.9], [0.26, 1.38, 0.4], [0.18, 0.8, 0.12], [0, 0.5, 0.05]], 16, 0.35, 8),
     meshLathe([[0, 0, 0.5], [0.5, 0, 0.7], [0.72, 0.18, 1], [0.74, 0.38, 1], [0.62, 0.5, 0.9], [0.48, 0.42, 0.45], [0.4, 0.2, 0.15], [0, 0.14, 0.06]], 18, 0.25, 10),
     meshCoral(0), meshCoral(1), meshTubes()].map((m) => m.build());
-  meshes.push(meshFluke(), meshShip(L.chest, L.SHIPP, L.SHIPQ).build(), meshManta().build(), meshFish().build(),
+  meshes.push(meshFluke(), meshShip(L.chest, L.SHIPP, L.SHIPQ).build(), (EX.largeVisitor === 'jellyfish' ? meshJelly() : meshManta()).build(), meshFish().build(),
     meshChunk(3).build(), meshChunk(11).build(), meshChunk(29).build(), meshChunk(5, 3).build(), meshChunk(17, 3).build(), meshChunk(41, 3).build(), meshChunk(9, 1).build(), meshCoral(0, 1).build(), meshCoral(1, 1).build(), meshChunk(5, 2, 1).build(), meshChunk(17, 2, 1).build(), meshChunk(41, 2, 1).build());
   let nV = 0, nI = 0;
   for (const m of meshes) { m.v0 = nV; m.i0 = nI; nV += m.nv; nI += m.ib.length; }
@@ -181,7 +219,37 @@ export async function buildOceanWorld(ctx) {
   const ibFish = buf(new Uint8Array(wFish.ab), BU.VERTEX), ibManta = buf(new Uint8Array(wManta.ab), BU.VERTEX);
   const ibBubbles = buf(new Uint8Array(wBub.ab), BU.VERTEX), ibSnowB = buf(new Uint8Array(wSnow.ab), BU.VERTEX);
   const ibGl = buf(new Uint8Array(wGl.ab), BU.VERTEX), nGl = wGl.n;
-  const nFish = wFish.n, nManta = wManta.n, nBub = wBub.n, nSnow = wSnow.n;
+  // visitor / particle caps (SA 7.3): schools are consecutive records sharing a centre; count groups, keep whole ones
+  let nFish = wFish.n;
+  { const cap = VI.small ?? EX.fishSchools ?? 12;
+    if (cap < 12) { const f = new Float32Array(wFish.ab); let g = 0, kept = 0, cx = NaN, cy = NaN;
+      for (let k = 0; k < wFish.n; k++) { const x = f[k * 8], y = f[k * 8 + 1]; if (x !== cx || y !== cy) { cx = x; cy = y; g++; } if (g > cap) break; kept++; }
+      nFish = kept; } }
+  const nManta = min(wManta.n, VI.large ?? EX.mantas ?? 8);
+  const nBub = min(wBub.n, floor(wBub.n * min(PA.bubbles ?? 1, 1)));
+  const nSnow = min(wSnow.n, floor(wSnow.n * min(PA.dust ?? 1, 1)));
+  // deep-canyon extras (SA 7.3): bioluminescent motes (self-lit star dots), a vent bubble column
+  // at the statue site, and the glowing-chest halo. All hash-placed: no rng stream is consumed.
+  let wGlow = null, wVent = null;
+  if ((EX.glow ?? 0) > 0) {
+    const n = round(1600 * EX.glow), g = new Float32Array(n * 8);
+    for (let k = 0; k < n; k++) {
+      const x = (h32(k * 3.1, 7.7, 0) - 0.5) * 360, z = (h32(k * 3.1 + 1, 13.3, 0) - 0.5) * 360;
+      const y = L.gy(x, z) + 0.6 + h32(k, 0, 5.5) * (6 + 22 * h32(k * 0.7, 3.3, 0));
+      g.set([x, y, z, 0.3, h32(k * 1.7, 0, 0), 0.1 + 0.25 * h32(k, 1.1, 0), 0.07 + 0.08 * h32(k, 2.2, 0), 1], k * 8);
+    }
+    g.set([L.chest.x, L.chest.y + 0.7, L.chest.z, 0.3, 0.5, 0.2, 1.1, 1], (n - 1) * 8); // glowing-chest halo
+    wGlow = widen(g, 8);
+    const st = L.solids.ranges[10] && L.solids.ranges[10][1] ? L.solids.ranges[10][0] : -1; // statue site (hidden in canyon)
+    if (st >= 0) {
+      const vx = L.solids.data[st * 12], vy = L.solids.data[st * 12 + 1], vz = L.solids.data[st * 12 + 2];
+      const vb = [];
+      for (let k = 0; k < 130; k++) vb.push(vx + (h32(k, 5, 0) - 0.5) * 1.2, vy, vz + (h32(k, 0, 9) - 0.5) * 1.2, 0.05 + 0.22 * h32(k, 3, 0), h32(k, 7, 0), 0.9 + 1.4 * h32(k, 11, 0), -(vy + 12), 0.12);
+      wVent = widen(new Float32Array(vb), 8);
+    }
+  }
+  const ibGlow = wGlow ? buf(new Uint8Array(wGlow.ab), BU.VERTEX) : null;
+  const ibVent = wVent ? buf(new Uint8Array(wVent.ab), BU.VERTEX) : null;
   const MANTA = meshes[12], FISH = meshes[13];
   const Wd = { solids: L.solids, chunks, props, big, bigF, small, glints: L.glints, bubbles: L.bubbles, snow: L.snow, chest: L.chest, letters: L.letters };
   if (__DEV__) window.__WDC = () => ({ big: big.n, bigF: bigF.n, small: small.n, chunks: chunks.map((c) => c.n), props: props.map((c) => c.n), glints: Wd.glints.length / 8 });
@@ -216,7 +284,7 @@ export async function buildOceanWorld(ctx) {
     r.setVertexBuffer(0, vbTerrain); r.setVertexBuffer(1, ibSolids); r.setIndexBuffer(ibTerrain, 'uint32');
     r.drawIndexed(T.ib.length, 1, 0, 0, nSolid);
     r.setPipeline(pSolidSh); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
-    for (let i = 0; i < 12; i++) { const g = L.solids.ranges[i]; if (g[1]) r.drawIndexed(meshes[i].ib.length, g[1], meshes[i].i0, meshes[i].v0, g[0]); }
+    for (let i = 0; i < 12; i++) { const g = SR[i]; if (g[1]) r.drawIndexed(meshes[i].ib.length, g[1], meshes[i].i0, meshes[i].v0, g[0]); }
     // small rocks, sponges and corals (~35M triangles) only on High: too much for a phone's driver
     if (!LV) for (let i = 0; i < NCHUNK; i++) { r.setVertexBuffer(1, ibChunk2[i]); r.drawIndexed(meshes[14 + i].ib.length, chunks[i].n, meshes[14 + i].i0, meshes[14 + i].v0, 0); }
     if (!LV) for (let i = 0; i < 6; i++) if (props[i].n) { r.setVertexBuffer(1, ibProp2[i]); r.drawIndexed(meshes[4 + i].ib.length, props[i].n, meshes[4 + i].i0, meshes[4 + i].v0, 0); }
@@ -279,7 +347,7 @@ export async function buildOceanWorld(ctx) {
     r.setPipeline(pTerrain); r.setVertexBuffer(0, vbTerrain); r.setVertexBuffer(1, ibSolids); r.setIndexBuffer(ibTerrain, 'uint32');
     drawCells(r, T.start, T.lo, T.hi, 1.5, 1, 0, 0, 240, nSolid);
     r.setPipeline(pSolid); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
-    for (let i = 0; i < 12; i++) { const g = L.solids.ranges[i]; if (g[1]) r.drawIndexed(meshes[i].ib.length, g[1], meshes[i].i0, meshes[i].v0, g[0]); }
+    for (let i = 0; i < 12; i++) { const g = SR[i]; if (g[1]) r.drawIndexed(meshes[i].ib.length, g[1], meshes[i].i0, meshes[i].v0, g[0]); }
     for (let i = 0; i < NCHUNK; i++) {
       const c = chunks[i], bigm = i > 2 && i < 6; r.setVertexBuffer(1, ibChunk2[i]);
       drawCells(r, c.start, c.lo, c.hi, 3, meshes[14 + i], 0, 0, i > 5 ? 30 : bigm ? 40 : 96, nSolid);
@@ -303,6 +371,8 @@ export async function buildOceanWorld(ctx) {
     r.setPipeline(pBub); r.setVertexBuffer(0, ibBubbles); r.draw(4, nBub);
     r.setPipeline(pGl); r.setVertexBuffer(0, ibGl); r.draw(4, nGl);
     r.setPipeline(pSnow); r.setVertexBuffer(0, ibSnowB); r.draw(4, nSnow);
+    if (wGlow) { r.setPipeline(pGl); r.setVertexBuffer(0, ibGlow); r.draw(4, wGlow.n); }
+    if (wVent) { r.setPipeline(pBub); r.setVertexBuffer(0, ibVent); r.draw(4, wVent.n); }
     r.end();
     // light shafts
     r = e.beginRenderPass(rt.passRays); r.setPipeline(pRays); r.setBindGroup(0, bgRays); r.draw(3); r.end();
