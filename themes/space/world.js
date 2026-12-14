@@ -4,7 +4,10 @@
 import { hypot, sqrt, min, max, round, floor, clamp, PI } from '../../core/math.js';
 import { NX, NY, NZ, VS, OX, OY, OZ, CELLS, NCHUNK } from '../../params/grid.js';
 import { device, Q, mod, buf, tex, BU, TU, HDR } from '../../core/gpu.js';
-import { LV, AA } from '../../core/quality.js';
+import { LV, AA, register } from '../../core/quality.js';
+// level 3 (phones): the nebula march halves again (SA 15.7), via the quality registry
+let NEB = LV > 1 ? 30 : 52;
+register({ name: 'space-nebula', apply: (lv) => { NEB = lv === 3 ? 15 : lv > 1 ? 30 : 52; } });
 import {
   colorAtt, drawCells, onResize, setSceneTextures, vbSolid, ibSolid, ibLeaf, ibBub, ibSnow, bgl0, scenePipe,
 } from '../../core/render.js';
@@ -73,7 +76,7 @@ export async function buildSpaceWorld(ctx) {
   const pBack = spipe(mBack, 'vsB', 'fsB', [], { depthWrite: false });
   const pNeb = spipe(mNeb, 'vs', 'fsN', [], {
     blend: { color: { srcFactor: 'one', dstFactor: 'src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one' } },
-    constants: { NEBSTEP: LV > 1 ? 30 : 52 },
+    constants: { NEBSTEP: NEB },
   });
   const pSolid = spipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid], { uT: true, cull: 'back' });
   const pFil = spipe(mFil, 'vs', 'fs', [ibLeaf], { strip: true, blend: ADD, constants: { ROWS: 5 } });

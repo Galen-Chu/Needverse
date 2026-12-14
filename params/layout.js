@@ -12,7 +12,7 @@ import { rnd, rr, rseed } from '../core/rng.js';
 import { fbm, WGSL_NOISE } from '../core/noise.js';
 import { surfaceNets, sampler3, qAxis, qMul, qFromY, qRand } from '../core/geometry.js';
 import { device, Q, mod, buf, BU } from '../core/gpu.js';
-import { THIN, LV } from '../core/quality.js';
+import { THIN, GTHIN, LV } from '../core/quality.js';
 import { setGrid } from '../core/render.js';
 import { F, FLT, CX, CY, CZ, setFlyPath, flyAt } from '../core/camera.js';
 
@@ -195,7 +195,9 @@ export async function computeLayout(ctx) {
   // Medium and Low keep every 2nd / 4th leaf (but every kelp stem), made wider; the random stream is the same
   let nth = 0, hide = false; // hide: growth gate (gift). Random streams are consumed the same either way, so a later day only adds
   const leaf = (L, x, y, z, len, yaw, tilt, wid, hA, type, s1, s2, bend) => { if ((type === 1 || !(nth++ % THIN)) && !hide) L[cellOf(x, z)].push(x, y, z, len, yaw, tilt, type === 1 ? wid : wid * (1 + LV / 2), hA, type, s1, s2, bend); };
-  const glint = (...a) => { nth++ % THIN || hide || glints.push(...a); };
+  // ambient sparkle glints thin with GTHIN (level 3 keeps every 4th ≈ the space theme's 25 % star
+  // budget); the golden letters and chest glow are pushed directly below, never thinned
+  const glint = (...a) => { nth++ % GTHIN || hide || glints.push(...a); };
   const solids = []; // per mesh id: arrays of 12 floats
   const props = Array.from({ length: 6 }, () => Array.from({ length: nCells }, () => []));
   const solid = (mesh, x, y, z, sc, q, mat, seed, ts = 1, bob = 0) => { if (hide) return; (mesh > 3 && mesh < 10 ? props[mesh - 4][cellOf(x, z)] : (solids[mesh] ||= [])).push(x, y, z, sc, q[0], q[1], q[2], q[3], mat, seed, ts, bob); };

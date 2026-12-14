@@ -9,10 +9,12 @@ export const OCCASION = {
 export const STRINGS = {
   // loading (theme.meta.ui.loading overrides the middle steps)
   loadingStart: '準備潛水…',
-  noWebGPU: '這個世界需要 WebGPU：請用最新版的電腦版 Chrome 或 Edge 開啟。',
+  noWebGPU: '這個世界需要 WebGPU：請用最新版的電腦版 Chrome、Edge，或 iPhone（iOS 26 以上）的 Safari、Android 的 Chrome 開啟。',
   noAdapter: '找不到可用的顯示卡（WebGPU）。請用最新版的 Chrome 或 Edge 開啟。',
   deviceLost: '顯示卡中斷了，重新整理頁面再試一次。',
   browserHint: '建議使用電腦版 Chrome 或 Edge 開啟',
+  inAppBrowser: '這個 App 內建的瀏覽器可能打不開這個世界，請點右上角選單，改用 Safari 或 Chrome 開啟。',
+  copyLink: '複製網址',
 
   // menu
   enter: '潛入花園',            // space theme: theme.meta.ui may override (e.g. 飛進星海)
@@ -29,6 +31,23 @@ export const STRINGS = {
   // controls
   keysMove: '游動', keysUpDown: '下潛 / 上浮', keysFast: '加速', keysViews: '回憶景點', keysPlant: '種一株{plant}', keysMenu: '選單', keysMute: '靜音',
   touchHint: '按住往前游 · 滑動轉向 · 第二根手指加速',
+  gyroHint: '轉動手機看看四周，按住畫面往前游',            // shown once after gyro starts
+  steerHint: '傾斜手機轉向，放平就停，按住畫面往前游',
+  padHint: '左搖桿游動 · 右搖桿轉向 · A 種植 · 方向鍵切換景點 · Start 選單',
+  padConnected: '已連接手把 🎮',
+  padDisconnected: '手把已中斷',
+
+  // mobile controls (SA 15.6, 15.8)
+  controls: '操控',
+  gyroOn: '體感操控', modeWindow: '視窗模式', modeSteer: '方向盤模式', modeWindowDesc: '手機轉到哪就看哪', modeSteerDesc: '傾斜轉向，適合坐著或躺著',
+  recenter: '置中', recentered: '已重新置中',
+  virtualStick: '虛擬搖桿',
+  btnPlant: '種植', btnMenu: '選單',
+  gyroDenied: '沒有取得動作感應權限，改用手指滑動轉向；可在選單重新開啟體感操控',
+  gyroNeedsHttps: '用網址開啟才能使用體感操控，現在改用手指滑動轉向',
+  gyroUnavailable: '這台裝置沒有提供動作感應，改用手指滑動轉向',
+  rotateHint: '橫拿手機視野更大',
+  qualityMobile: '手機',
 
   // in-world toasts
   near: '附近有一個{collectible}，大約在你的{dir} ✨',

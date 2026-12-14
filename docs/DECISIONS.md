@@ -85,6 +85,14 @@ T-06 附註（12-11）：transform 首版會以拉高的地形網格埋掉字母
 ### K-10 截圖序列前綴決定場景時間相位（2026-12-11 定案；推翻 12-10 的「跨日漂移」誤判）
 12-10 曾判定「昨日基準今日不可重現（206079px 對稱差異）」並歸因跨日環境漂移——**誤判**。真因：`shot.mjs` 的指令序列前綴改變場景時間相位——選單背景是活場景，`menu` 截圖會消耗約 100 秒真實時間，其後景點的水波相位與「無 menu 前綴」相差固定量。**同前綴序列的截圖跨日、跨建置（dev/正式）、跨我的程式修改皆逐位元組穩定**（12-11 實證：有 menu 的 view2 跨日 0 diff、無 menu 的 kelp 跨兩日 0 diff）；menu 截圖本身有 ±5 的動畫相位微噪與 F-17 文字差（avg ~12.9，歷史值）。準則：**等值比對雙側必須用相同指令序列**；12-10 的「K-10 同場次準則」由此取代（同場次且同序列）。教訓：發現「與基準不同」時先核對拍攝指令序列，再考慮環境。
 
+### K-11 menu 前綴的相位汙染與第五次重新基準（2026-12-14 定案）
+關卡 5 驗收重跑 T-02 時，day0 以 README 記載的 `menu dive 1 2 3 4 5 6` 對基準出現 view 3-6 遞增差異（4111/22319/46727/58303 px；view 1/2 為 0）。調查：
+1. **排除關卡 5 程式**：847b9f7（關卡 4）建置與關卡 5 建置互比，day0 六視角全部 0 diff。
+2. **排除非決定論與汙染**：同建置重拍 0 diff；shot.mjs 新增 `WIPE=1`（每 run 清 localStorage——file:// 頁面共享單一 origin，正式建置的動態解析度 `keep()` 會跨檔案互相污染 pix/det），清除前後 reference 輸出逐位元組相同，本次非成因、屬防禦性修正。
+3. **比對對象錯誤**：`test/baseline/utage-baseline.html` 停留在關卡 1 版本（無 K-6/K-8 補丁）；12-11 基準實際來自 `test/legacy/` 建置的 patched reference（`node test/legacy/build.mjs` 產出 `test/index.html`，輸入已是 Utage 身份）。以 patched reference 重拍後：**day0 六視角與關卡 5 正式建置全部 0 diff、day365 兩視角 0 diff 且與 12-11 基準一致**——「重構後 == 重構前」在當日環境完美成立。
+4. **漂移的機制**：day0（menu 前綴）view 3-6 不可重現、day365（無 menu 前綴）完全重現——差異只在 menu 前綴：menu 截圖消耗的**真實時間**改變其後視角的動畫相位（K-10 機制的定量版），跨日不可重現；無 menu 前綴的序列跨日穩定。
+處理：day0 基準改以無 menu 序列（`dive 1 2 3 4 5 6`）自當日 patched reference 重拍（第五次重新基準）；`test/baseline/README.md` 重產指令同步移除 menu 前綴（menu 截圖單獨拍、僅同場次可比）。準則補充：**跨日等值驗收一律用無 menu 序列**；含 menu 截圖的序列只在同場次緊鄰拍攝時可比。
+
 ## 關卡 4 交付記錄（2026-12-14）
 
 ### 交付物
@@ -109,3 +117,39 @@ T-06 附註（12-11）：transform 首版會以拉高的地形網格埋掉字母
 - `controls` 欄位照 SA 15.9 記載於範本，加註「關卡 5 實作後生效，現階段不影響電腦版」。
 - 使用說明以**電腦版（Chrome/Edge 直接開檔）為正式支援**；手機觸控可玩但未正式驗收（待關卡 5，SA 15.2）。
 - `dev-kit/CHECKLIST.md` 為作者端工件，repo 副本保持未勾選；關卡通過狀態以本檔記錄為準。
+
+## 關卡 5 交付記錄（2026-12-14）
+
+### 交付物（SA 15「手機與搖桿操控模組」）
+- `core/input/`（新目錄，拆分原 `core/input.js`）：`defaults.js`（INPUT UA/環境判定與 CONTROLS_DEFAULT）、`keyboard.js`、`touch.js`、`gyro.js`、`pad.js`、`index.js`（輸入整合器：controls 持久化 `nv:<seed>:controls`、邊緣動作走 fire()、active-source 切換）。裝置只是來源：鍵盤滑鼠寫入共享 IS（舊路徑），手把／虛擬搖桿／陀螺儀併入 EX；**無 EX 來源時 `EX.on=0`，step() 算出的數值與舊路徑逐位元組相同**。
+- `core/camera.js`：新增 `EX` 合併位移／視角狀態（位元 1=移動併入、2=視角增量、4=視窗模式陀螺儀絕對朝向；recenter、死區與轉速見 `gyro.js`/`pad.js`）。
+- `core/quality.js`：LV3 手機等級（`isMobile` 自動選 3；手動切級照舊重載頁面）＋主題降級步驟登錼機制 `register()`——核心不編輯主題內容，主題自述如何降級。`GTHIN = 1<<min(LV,2)`：字母／寶箱等收集物在 LV3 仍抽稀到 LV2 上限為止（SA 15.7「收集物不變稀」）。
+- `core/render.js`：FOVT 直拿（手機 0.75）與 LV3 渲染調整。
+- `params/layout.js`：佈局計算改用 GTHIN。
+- `gift/mobile.js`（新）：手機 UI——HUD 三鈕（靜音／畫質／選單，44×44px、safe-area）、虛擬搖桿、直拿單欄選單的操控區塊、App 內建瀏覽器提示＋複製網址鈕、active-source 提示。**全部 DOM 只在 `html.mb`（手機）建立，桌面頁面與截圖不變**；active-source 提示切換到處註冊（手把在桌面也可用）。
+- `gift/gift.js`、`main.js`、`template.html`、`gift/strings.zh-Hant.js`：接線、CSS（.mb/.mb.portrait、直拿版面）與新字串（rotateHint、gyroDenied、gyroNeedsHttps、inAppBrowser、copyLink 等）。
+- `themes/space/{shaders,world}.js`：以 register() 登錼 LV3 降級（光柱步數 30/12/6、星雲步進 52/30/15）。
+- `core/ui.js`：`rot` 匹配器移除（改由 mobile.js 持有 orientation 監聽）。
+- 測試工件：`test/harness/input-stubs.js`（鍵盤滑鼠事件合成＋DeviceOrientation stub＋Gamepad 注入）、`mshot.mjs`（手機視窗 390×844＋UA／LS 環境＋權限覆寫）、`serve.mjs`（可綁位址的靜態伺服器）；`shot.mjs` 新增 `WIPE=1`（見 K-11）。
+
+### 驗收（模擬環境：無頭 Chrome 158＋SwiftShader）
+- **T-12 陀螺儀**：視窗模式 α90 → 偏航 −1.5708（誤差 0.006°）；死區與轉速曲線照 SA 數值；`gyro:false` 時完全不發權限請求（permCalls=0）。
+- **T-13 手把**：四項全過——標準對映移動／視角、視角死區、`fast` 衝刺、edge 動作（viewpoint 步進走 setHooks）。
+- **T-14 手機**：佈局 JSON 1864 bytes 與桌面 identical（同一種子同一份佈局）；手機自動 LV3；畫質鈕循環 ["低","中","高","手機on"]；橫拿 HUD 三鈕 DOM 幾何全在 812×375 界內（44×44、間距 10-11px 無重疊）；直拿選單 #cs [15,473..375,639] 在 390×844 界內；提示與操控區塊界內。
+- **T-15a 權限拒絕**（PERM=denied）：toast gyroDenied、active 維持 'touch'、orient 事件不生效（permCalls=1）。
+- **T-15b 非安全來源**：結論以邏輯記錄——非安全來源下 `navigator.gpu` 不存在，app 走 noWebGPU 失敗路徑根本到不了 dive；`gyroNeedsHttps` 為防禦性分支（Chrome 亦拒絕對非安全 origin 做 CDP overridePermissions，無法直接演示）。
+- **T-15c App 內建瀏覽器**：提示顯示、複製網址鈕 onclick 確實呼叫 `clipboard.writeText`；無頭合成點擊無 user activation 必 reject（NotAllowedError）——程式路徑已證，✓ 回饋列列為人工驗收。
+- controls 缺省自動補預設（範本不需填）。
+- **T-01~T-11 回歸全綠**：T-01 各拍攝零頁面錯誤；T-02 對第五次重基準 day0 六視角／day365／卡片全 0 diff；T-03 決定論（同建置重拍 0 diff、reference 兩側 0 diff）；T-04 超集（big/small/props/glints 只增、layout identical）；T-05/07/08/09 behavior 31/31 ALL PASS（含三日選單文字）；T-06 五字母：legacy reference（`test/index.html`）與關卡 5 建置以**同一份 layout JSON**（T-11 證明位置相同）與同一腳本（t06.mjs）各自拍攝，L0-L4 全部逐位元組 SAME——L0 岩脊遮蔽、L4 海藻半遮蔽皆 reference 既有狀態，非關卡 5 回歸；T-10 六預設全部 ≤300 kB；T-11 layouts identical＋baseline semantic PASS。過程中發現的基準問題與第五次重新基準見 K-11。
+
+### 教訓（本輪工具與環境）
+- **CDP `DeviceOrientation.setDeviceOrientationOverride` 只在值改變時發事件**——連續兩次同值不觸發（測陀螺儀要持續變值）。
+- **Chrome 158 原生提供 `DeviceOrientationEvent.requestPermission`**——stub 的「沒有才安裝」條件永不成立，PERM=denied 無效；改為無條件覆寫。
+- 無頭環境 dispatch `TouchEvent` touchstart 不觸發 click（HUD 按鈕是 click handler）——量測 DOM 幾何用真實 `.click()`。
+- 視覺模型對「粒子構成的字母」辨識不可靠（L4 'E' 被猜成 'A'，60% 信心）——字母可見性回歸以「reference 建置同腳本逐位元組比對」為準，視覺模型只當輔助。
+- 收尾時發現 `dist/utage.html` 與 `dist/utage-space.html` 是測試期間 `--dev` 建置殘留（155.4→242.5kB、142.5→222.1kB）——**收尾檢查必含：六預設以無旗標 `node build.mjs gifts/<name>.js` 重建並核對體積**。
+
+### 實機人工驗收清單（模擬環境無法覆蓋）
+- iPhone（iOS 26 Safari、HTTPS 交付）：陀螺儀權限詢問與拒絕退路、傾轉操控手感、✓ 回饋列、直拿選單、safe-area 留白。
+- Android 12+ Chrome：實體手把（瀏覽器需先按任一搖桿按鍵才曝露 gamepad）、陀螺儀。
+- steer 模式的 screen→yaw/pitch 軸重映射：SwiftShader 下以視窗模式驗證數學，實機螢幕方向（portrait-locked 等）數值待調。

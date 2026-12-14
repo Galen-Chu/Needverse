@@ -51,8 +51,8 @@ export default {
   // growDays 天內慢慢長大。enabled: false 可以關閉。
   plant: { enabled: true, max: 80, growDays: 14 },
 
-  // 操控（SA 15.9，選填）：手機陀螺儀／手把設定。關卡 5（手機與搖桿）實作後才生效，
-  // 現階段填寫不影響電腦版行為。不填即使用預設值。
+  // 操控（SA 15.9，選填）：手機陀螺儀／手把設定，已實作（關卡 5）。不填即使用預設值；
+  // 收禮者也能在遊戲選單的「操控」區自行開關。gyro=false 可避免 iOS 跳出權限詢問。
   // controls: { gyro: true, gamepad: true, defaultMode: 'window', virtualStick: false },
 
   // 想讓「同一個名字」長出不同的世界時才填（會改變種子）；平常保持 ''。

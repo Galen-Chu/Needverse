@@ -4,7 +4,7 @@
 <meta charset=utf-8>
 <title>海底花園</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7' fill='%23f0b43c'/%3E%3C/svg%3E">
-<meta name=viewport content="width=device-width,initial-scale=1">
+<meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name=theme-color content=#1a1208>
 <style>
 /* Needverse UI tokens (SA 11.5 / design/ui-tokens.css). Ocean values are the accepted ocean gift's; space is
@@ -65,10 +65,7 @@ body {
   font: 700 clamp(13px, .7vw + .9vh, 36px)/1.4 var(--nv-font); color: var(--nv-text);
   -webkit-user-select: none; user-select: none;
 }
-/* a phone held upright gets the whole page turned on its side, so the scene is always landscape */
-@media (orientation: portrait) and (pointer: coarse) {
-  body { width: 100dvh; height: 100dvw; transform-origin: 0 0; transform: rotate(90deg) translateY(-100%); }
-}
+/* gate 5 (SA 15.8): phones play portrait or landscape — the old 90° page rotation is gone */
 
 /* the scene: blurred and dimmed behind the menu, comes into focus when you dive */
 canvas {
@@ -188,6 +185,60 @@ h1 { text-transform: none; letter-spacing: .08em; font-size: var(--nv-title-size
 #cd.on { opacity: 1; visibility: visible; transform: translate(-50%, -50%); }
 #cf { margin-top: 1.2em; text-align: right; font-style: italic; }
 body:not(.g) #t, body:not(.g) #cd { display: none; }
+
+/* ---- gate 5: mobile HUD, controls block, portrait layout (SA 15.8, ui-states section 7) ----
+   html.mb is set only on phones (pointer:coarse + small screen, core/input); html.pad while a
+   gamepad is the leading source. Desktop never gets these classes, so its layout is unchanged. */
+html.mb body { font-size: max(15px, clamp(13px, .7vw + .9vh, 36px)); touch-action: none; overscroll-behavior: none; }
+
+/* in-game HUD: plant / recenter / menu, a vertical column bottom-right, clear of the safe areas */
+html.mb #hud {
+  position: absolute; right: calc(env(safe-area-inset-right, 0px) + .9em); bottom: calc(env(safe-area-inset-bottom, 0px) + .9em);
+  display: flex; flex-direction: column; gap: .7em; z-index: 3;
+}
+html.mb #hud button, html.mb #vu, html.mb #vd {
+  width: 3.6em; height: 3.6em; min-width: 44px; min-height: 44px; border-radius: 50%; padding: 0;
+  background: var(--nv-panel); color: var(--nv-text); font-size: .72em; letter-spacing: 0; text-transform: none;
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--nv-accent) 55%, transparent), 0 .3em 1em #0009;
+}
+html.mb #hud button:active, html.mb #vu:active, html.mb #vd:active { background: var(--nv-accent-deep); transform: none; filter: none; }
+body:not(.g) #hud, html.pad #hud { display: none; }
+
+/* virtual stick (bottom-left) with rise / dive buttons; only while the option is on */
+html.mb #vs {
+  position: absolute; left: calc(env(safe-area-inset-left, 0px) + 1em); bottom: calc(env(safe-area-inset-bottom, 0px) + 1em);
+  width: 7.5em; height: 7.5em; border-radius: 50%; background: var(--nv-panel2); display: none; z-index: 3;
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--nv-accent) 30%, transparent);
+}
+html.mb #vs i { position: absolute; left: 50%; top: 50%; width: 2.6em; height: 2.6em; border-radius: 50%; transform: translate(-50%, -50%); background: var(--nv-text); opacity: .85; }
+html.mb #vs.on { display: block; }
+html.mb #vu, html.mb #vd { position: absolute; left: calc(env(safe-area-inset-left, 0px) + 9.4em); display: none; z-index: 3; }
+html.mb #vu { bottom: calc(env(safe-area-inset-bottom, 0px) + 5.6em); }
+html.mb #vd { bottom: calc(env(safe-area-inset-bottom, 0px) + 1em); }
+html.mb #vu.on, html.mb #vd.on { display: flex; }
+body:not(.g) #vs, body:not(.g) #vu, body:not(.g) #vd, html.pad #vs, html.pad #vu, html.pad #vd { display: none; }
+
+/* menu: the controls block (phones only, ui-states 7.3) */
+html.mb #cs { display: grid; gap: .5em; padding: .8em 1.2em; border-radius: .7em; background: var(--nv-panel2); font-size: .8em; text-align: left; }
+html.mb #cs .cst { color: var(--nv-accent); letter-spacing: .14em; }
+html.mb #cs div { display: flex; gap: .6em; }
+html.mb #cs button {
+  flex: 1; padding: .55em .4em; background: none; color: var(--nv-text); font-size: .95em; letter-spacing: 0; text-transform: none;
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--nv-accent) 35%, transparent);
+}
+html.mb #cs button.on { background: linear-gradient(var(--nv-text-soft), var(--nv-accent-strong)); color: var(--nv-shadow); box-shadow: none; }
+html.mb #cs p { font-size: .9em; color: var(--nv-text-soft); }
+
+/* portrait menu: single column, nothing overflows or overlaps (SA 15.8) */
+html.mb.portrait #m { padding: 1em 1em 4.5em; gap: 1em; }
+html.mb.portrait h1 { font-size: 2.3em; }
+html.mb.portrait #a { width: 100%; }
+html.mb.portrait #y { font-size: .8em; }
+html.mb.portrait #f { font-size: .65em; bottom: .8em; }
+
+/* wider toast and card on phones */
+html.mb #t { font-size: .95em; white-space: normal; width: 86vw; text-align: center; }
+html.mb #cd { width: 88vw; font-size: .95em; }
 </style>
 </head>
 <body class=l>

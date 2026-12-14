@@ -13,6 +13,7 @@ p.on('console', (m) => { const t = m.text(); if (!/GPU stalls|Preferred format/.
 p.on('pageerror', (e) => console.log('[err]', e.message));
 await p.evaluateOnNewDocument(fs.readFileSync(path.join(HERE, 'shim.js'), 'utf8'));
 // optional pre-seeded localStorage for a run: KV=1,KV2=2 (card test: nv:<seed>:found=01234)
+if (process.env.WIPE) await p.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch {} }); // file:// pages share ONE origin: without this, a production run's dynamic-resolution keep() poisons the next run's pix/det
 if (process.env.SHOT_STORAGE) for (const kv of process.env.SHOT_STORAGE.split(',')) { const i = kv.indexOf('='); await p.evaluateOnNewDocument(([k, v]) => { localStorage[k] = v; }, [kv.slice(0, i), kv.slice(i + 1)]); }
 const t0 = Date.now(), T = () => ((Date.now() - t0) / 1000).toFixed(0) + 's';
 await p.goto(file);

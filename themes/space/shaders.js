@@ -2,7 +2,10 @@
 // fog / absorption machinery as the ocean), plus the SGLOW ether self-glow term (docs/DECISIONS.md D-5).
 // Everything positional comes from the shared layout buffers; only the look is defined here.
 import { scenePrologue, W_FS } from '../../core/shaders.js';
-import { LV, AA } from '../../core/quality.js';
+import { LV, AA, register } from '../../core/quality.js';
+// level 3 (phones): shaft steps halve again (SA 15.7), registered with the core quality registry
+let SRAYS = LV > 1 ? 12 : 30;
+register({ name: 'space-rays', apply: (lv) => { SRAYS = lv === 3 ? 6 : lv > 1 ? 12 : 30; } });
 
 export const spaceShaders = (params, goff, o = {}) => {
   const { S_G, S_B } = scenePrologue(params, { low: LV > 1, shadow: 2048 });
@@ -152,7 +155,7 @@ struct FO { @location(0) c: vec4f, @builtin(frag_depth) z: f32 };
 @group(0) @binding(1) var sC: sampler;
 @group(0) @binding(2) var tDp: ${dpType};
 @group(0) @binding(3) var tV: texture_3d<f32>;
-override RAYS: i32 = ${LV > 1 ? 12 : 30};
+override RAYS: i32 = ${SRAYS};
 @fragment fn fsR(@builtin(position) fc: vec4f) -> @location(0) vec4f {
   let dp = textureLoad(tDp, vec2i(fc.xy) * 2, 0);
   let uv = fc.xy * 2. * g.res.zw;

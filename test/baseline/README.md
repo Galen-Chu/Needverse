@@ -8,27 +8,32 @@
 
 > **2026-12-11 第四次重新基準**：關卡 3 收尾重拍（reference 內容不變，同 patched reference）。過程中定案 K-10：截圖的**指令序列前綴**（`menu` 在不在景點之前）決定場景時間相位——等值比對雙側必須用相同序列（本次 kelp 正式建置以 `menu dive 1` 對 `day0-1` 得 0 diff；同前綴截圖跨日、跨 dev/正式建置皆逐位元組穩定）。`layout.json` 仍不變。
 
+> **2026-12-14 第五次重新基準（K-11）**：關卡 5 驗收發現 menu 前綴的**跨日不穩定**——`menu` 截圖消耗的真實時間改變其後視角的動畫相位，同序列隔日即漂（view 3-6 遞增差異），而無 menu 序列跨日逐位元組穩定（day365 基準當日 0 diff 重現）。本次 day0 六景點改以**無 menu 序列**自當日 patched reference 重拍；等值驗證：patched reference 與關卡 5 正式建置在 day0（兩種序列）、day365 全部 0 diff。`day0-menu.png` 保留 12-11 版（微噪 ±5 範圍）。另外 `utage-baseline.html` 為關卡 1 版本（無 K-6/K-8 補丁），**比對請一律用 `test/legacy/` 建置的 `test/index.html`**（`node test/legacy/build.mjs`，輸入已是 Utage 身份）。詳見 `docs/DECISIONS.md` K-11。
+
 ## 檔案
 
 | 檔案 | 內容 |
 | --- | --- |
-| `utage-baseline.html` | 以 `reference/ocean-current` 原始碼建置，只把 `gift.js` 的名字、標題、祝福改成 Utage |
+| `utage-baseline.html` | 以 `reference/ocean-current` 原始碼建置，只把 `gift.js` 的名字、標題、祝福改成 Utage（**關卡 1 版本，未含 K-6/K-8 補丁——比對請改用 `test/index.html`**） |
 | `gift.utage-baseline.js` | 建置時用的 `gift.js`（與 reference 版只差名字、標題、祝福三處） |
 | `layout.json` | 第 0 天的寶箱、5 個字母、6 個景點的世界座標；種子 1246926515 |
 | `shots/day0-menu.png` | 選單（第 0 天：「花園的第 1 天 · 3 天後：兩群新的魚」） |
 | `shots/day0-1.png` 到 `day0-6.png` | 第 0 天的 6 個景點 |
 | `shots/day365-1.png`、`day365-5.png` | 第 365 天的景點 1、5（海帶長滿、訪客到齊） |
 | `shots/card.png` | 收集完成後靠近寶箱時的祝福卡片 |
-| `contact-sheet.png` | 以上截圖的總覽 |
+| `contact-sheet.png` | 以上截圖的總覽（12-11 版；day0 六景點已於 12-14 重基準，此圖過時僅供參考） |
 
 ## 如何重新產生
 
 ```bash
 cd test/harness && npm install
-U="file:///abs/path/test/baseline/utage-baseline.html"
-node shot.mjs "$U?day=0#test"   out/day0   menu dive 1 2 3 4 5 6
-node shot.mjs "$U?day=365#test" out/day365 dive 1 5
+node ../legacy/build.mjs                 # 產出 test/index.html（patched reference，Utage 身份）
+U="file:///abs/path/test/index.html"
+WIPE=1 node shot.mjs "$U?day=0#test"   out/day0   dive 1 2 3 4 5 6
+WIPE=1 node shot.mjs "$U?day=365#test" out/day365 dive 1 5
 ```
+
+注意（K-10/K-11）：**景點序列前面不要加 `menu`**——menu 截圖消耗的真實時間會改變後續視角的相位，跨日不可重現；無 menu 序列跨日穩定。`WIPE=1` 清掉 file:// 共享 origin 的 localStorage（否則正式建置的動態解析度 `keep()` 會跨檔案污染 pix/det）。menu 截圖（`menu` 步驟）單獨拍、只在同場次緊鄰拍攝時可比。
 
 卡片截圖：先讓頁面以為 5 個字母都找到了，再把相機放到寶箱前。現行版的存檔鍵是 `'abyssalGift' + 種子 + 'L'`，值為已找到的索引字串：
 

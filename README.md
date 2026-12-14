@@ -11,7 +11,7 @@ node build.mjs gifts/utage.js          # 產出 dist/utage.html（正式版，�
 node build.mjs gifts/utage.js --dev    # 開發版：#test 測試掛勾、&freeze 測試用
 ```
 
-用 Chrome/Edge 開啟 `dist/utage.html` 即可（需要 WebGPU）。
+用 Chrome/Edge 開啟 `dist/utage.html` 即可（需要 WebGPU）。手機：放到 HTTPS 網址後以 Safari（iOS 26+）／Chrome（Android）開啟，支援體感轉向與藍牙手把；電腦版鍵盤滑鼠行為與舊版完全相同。
 
 **做一份新禮物**：複製 `gifts/template.js`、改欄位、建置——步驟見 `docs/USER-GUIDE.md`，
 不需要看程式碼。

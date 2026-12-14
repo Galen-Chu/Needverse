@@ -3,11 +3,13 @@
 import { $, toast } from '../core/ui.js';
 import { keep, KEY, LV, mob } from '../core/quality.js';
 import { lookAt, release } from '../core/camera.js';
+import { startGyro, isMobile } from '../core/input/index.js';
 import { GIFT, GDAY, GBDAY, GVISIT } from './growth.js';
 import { STRINGS, OCCASION, fill } from './strings.zh-Hant.js';
 import { makeCollect } from './collect.js';
 import { makeTreasure } from './treasure.js';
 import { makePlant } from './plant.js';
+import { initMobileUI } from './mobile.js';
 
 export function initGift(theme, layout, hooks) {
   const names = theme.meta.names;
@@ -51,16 +53,24 @@ export function initGift(theme, layout, hooks) {
     // focus the dive button so Enter works (delayed: it can't take focus while still hidden)
     if (m) { dayLine(); release(); setTimeout(() => menu && bDive.focus(), 100); } else document.activeElement.blur();
   };
+  const mobile = initMobileUI();
   const go = () => {
     hooks.onInteract();
     ui(false); bDive.textContent = STRINGS.resume;
-    // phones: go fullscreen and ask for landscape; where that is refused the CSS rotation still applies
-    if (mob) document.documentElement.requestFullscreen?.()?.then(() => screen.orientation.lock('landscape')).catch(() => 0);
+    // phones: fullscreen only — portrait stays playable (SA 15.8) — and the gyro permission is
+    // requested inside this same click (iOS requirement, SA 15.6)
+    if (mob) { document.documentElement.requestFullscreen?.()?.catch(() => 0); startGyro(); mobile?.onDive?.(); }
     if (!mob) hooks.capture();
   };
   bDive.onclick = go; $('o').onclick = () => ui(true);
-  // detail buttons: the current level is lit, the others reload the page with theirs
-  $('q').querySelectorAll('button').forEach((b, i) => { if (i === 2 - LV) b.className = 'on'; else b.onclick = () => { keep(KEY, 2 - i); location.reload(); }; });
+  // detail buttons: the current level is lit, the others reload the page with theirs.
+  // [低,中,高] -> levels [2,1,0]; phones append a fourth button for the mobile tier (3, SA 15.7)
+  if (isMobile) { const b = document.createElement('button'); b.textContent = STRINGS.qualityMobile; $('q').appendChild(b); }
+  $('q').querySelectorAll('button').forEach((b, i) => {
+    const lv = i < 3 ? 2 - i : 3;
+    if (LV === lv) b.className = 'on';
+    else b.onclick = () => { keep(KEY, lv); location.reload(); };
+  });
   document.addEventListener('pointerlockchange', () => ui(!document.pointerLockElement));
   dayLine();
 
@@ -81,7 +91,7 @@ export function initGift(theme, layout, hooks) {
   if (__DEV__) window.__gift = { letters: () => layout.letters, poses: () => layout.POSES, treasure: () => theme.treasure(), scale: () => theme.meta.scale, found: () => collect.found, remaining: () => collect.remaining, plants: () => plant.count };
 
   return {
-    giftFrame, onViewpoint, plant: plant.plant, collect, ui, dayLine,
+    giftFrame, onViewpoint, plant: plant.plant, collect, ui, dayLine, dive: go,
     isMenu: () => menu,
   };
 }

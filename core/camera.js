@@ -1,7 +1,6 @@
 // Camera state + free-flight movement (core, SA 4). The per-frame float state lives in one preallocated
 // array F so the frame loop allocates no heap numbers. Verbatim from the legacy main.js.
 import { atan2, sqrt, cos, sin, exp, min, hypot } from './math.js';
-import { rot } from './ui.js';
 
 // per-frame float state indices
 export const CX = 0, CY = 1, CZ = 2, YAW = 3, PIT = 4, FX = 5, FY = 6, FZ = 7, RX = 8, RZ = 9, UX = 10, UY = 11, UZ = 12, VX = 13, VY = 14, VZ = 15, TIME = 16, FLT = 17, LAST = 18, GPU = 19, HUDT = 20, SPL = 21, MX = 22, MY = 23, MZ = 24;
@@ -56,6 +55,10 @@ let collideFn = null;
 export const setCollider = (fn) => { collideFn = fn; };
 export const collide = () => { if (collideFn) collideFn(); };
 
+// gate 5: merged extras, written by core/input/index.js every frame (gamepad / virtual stick / gyro).
+// on = 0 — no such source attached — and step() computes the exact legacy numbers bit-for-bit.
+export const EX = { on: 0, mf: 0, mr: 0, mu: 0, fast: 0, yawD: 0, pitD: 0, abs: null, ay: 0, ap: 0 };
+
 // one frame of free movement: touch joystick, cascaded mouse smoothing, acceleration, world bounds (legacy order)
 export function step(dt) {
   // touch: holding the finger away from where it went down keeps turning, like a joystick
@@ -68,8 +71,20 @@ export function step(dt) {
   const kq = 1 - exp(-dt * 30); IS.lkx += IS.mdx * 0.0022; IS.lky += IS.mdy * 0.0022; IS.mdx = 0; IS.mdy = 0;
   const ax = IS.lkx * kq, ay = IS.lky * kq; IS.lkx -= ax; IS.lky -= ay; IS.l2x += ax; IS.l2y += ay;
   const dyw = IS.l2x * kq, dpt = IS.l2y * kq; IS.l2x -= dyw; IS.l2y -= dpt;
-  const yaw = F[YAW] + dyw; let pitch = F[PIT] - dpt; pitch = pitch < -1.55 ? -1.55 : pitch > 1.55 ? 1.55 : pitch;
-  const sp = IS.ks || IS.tN > 1 ? 26 : 7, k = 1 - exp(-dt * 4.5), mf = IS.tId >= 0 ? 0.7 : IS.kf - IS.kb, mr = IS.kr - IS.kl, mu = IS.ku - IS.kd, cp = cos(pitch), sy = sin(yaw), cw = cos(yaw);
+  let yaw, pitch;
+  if (EX.on & 4) {
+    // window-mode gyro: the absolute orientation leads; drag / right-stick deltas ride on top (SA 15.3)
+    EX.ay += dyw + EX.yawD; EX.ap += dpt + EX.pitD;
+    yaw = EX.abs[0] + EX.ay; pitch = EX.abs[1] - EX.ap;
+  } else {
+    yaw = (EX.on & 2) ? F[YAW] + dyw + EX.yawD : F[YAW] + dyw;
+    pitch = (EX.on & 2) ? F[PIT] - dpt - EX.pitD : F[PIT] - dpt;
+  }
+  pitch = pitch < -1.55 ? -1.55 : pitch > 1.55 ? 1.55 : pitch;
+  const c1 = (v) => (v < -1 ? -1 : v > 1 ? 1 : v);
+  let mf = IS.tId >= 0 ? 0.7 : IS.kf - IS.kb, mr = IS.kr - IS.kl, mu = IS.ku - IS.kd;
+  if (EX.on & 1) { mf = c1(mf + EX.mf); mr = c1(mr + EX.mr); mu = c1(mu + EX.mu); }
+  const sp = (EX.on & 1) && EX.fast ? 26 : IS.ks || IS.tN > 1 ? 26 : 7, k = 1 - exp(-dt * 4.5), cp = cos(pitch), sy = sin(yaw), cw = cos(yaw);
   const vx = F[VX] + ((sy * cp * mf + cw * mr) * sp - F[VX]) * k, vy = F[VY] + ((sin(pitch) * mf + mu) * sp - F[VY]) * k, vz = F[VZ] + ((-cw * cp * mf + sy * mr) * sp - F[VZ]) * k;
   let x = F[CX] + vx * dt, y = F[CY] + vy * dt, z = F[CZ] + vz * dt;
   const rad = sqrt(x * x + z * z); if (rad > 150) { x *= 150 / rad; z *= 150 / rad; }

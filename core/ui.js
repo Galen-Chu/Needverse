@@ -3,8 +3,6 @@
 // Messages starting with '@@' name a string key resolved through setStrings() at bootstrap.
 export const $ = (id) => document.getElementById(id);
 export const canvas = $('c'), info = $('i'), body = document.body;
-// a phone held upright gets the page turned on its side (see template.html)
-export const rot = matchMedia('(orientation:portrait) and (pointer:coarse)');
 
 let STR = {};
 export const setStrings = (s) => { STR = s; };

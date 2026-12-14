@@ -6,7 +6,7 @@ import * as gpu from './core/gpu.js';
 import * as render from './core/render.js';
 import { initRng } from './core/rng.js';
 import { initNoise } from './core/noise.js';
-import { attach, setHooks } from './core/input.js';
+import { attach, setHooks, initInput, recenter, activeId, controls, setMode } from './core/input/index.js';
 import { lookAt, F } from './core/camera.js';
 import { GIFT, GSEED, GOFF, GDAY, GKELP, GLUSH, grown, GSCH, GMAN } from './gift/growth.js';
 import { computeLayout, SUN } from './params/layout.js';
@@ -79,6 +79,12 @@ async function main() {
     onViewpoint: gift.onViewpoint,
     onPlant: gift.plant,
     onInteract: () => THEME.theme.sound?.(),
+    onDive: () => gift.dive(),
+  });
+  initInput({
+    config: GIFT.controls, viewpointCount: () => THEME.theme.viewpoints().length,
+    menuOpen: () => gift.isMenu(), onDive: () => gift.dive(),
+    say: (key) => { const s = STRINGS[key]; if (s) ui.toast(s, key === 'foundAll' ? 7000 : undefined); },
   });
   attach(() => gift.isMenu());
 
@@ -87,6 +93,7 @@ async function main() {
   if (__DEV__ && /(^|#|-)test/.test(location.hash)) {
     window.__g = {
       lookAt, F, plant: gift.plant, POSES: layout.POSES,
+      recenter, active: activeId, controls: () => ({ ...controls }), setMode,
       Wd: { chest: layout.chest, letters: layout.letters },
       layout: () => ({
         seed: GSEED,

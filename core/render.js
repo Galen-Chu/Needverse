@@ -4,16 +4,20 @@
 import { cos, sin, sqrt, abs, floor, hypot, min, max } from './math.js';
 import { canvas, info } from './ui.js';
 import { device, Q, mod, buf, tex, ctx, HDR, DEPTH, TU, BU, SS, hasTS } from './gpu.js';
-import { LV, SV, keep, KEY, LKEY, AA, SHADOW, mob } from './quality.js';
+import { LV, SV, keep, KEY, LKEY, AA, SHADOW, mob, isMobile } from './quality.js';
 import { W_BLIT, W_RBLUR, W_POST } from './shaders.js';
 import { F, CX, CY, CZ, YAW, PIT, FX, FY, FZ, RX, RZ, UX, UY, UZ, TIME, GPU, HUDT, LAST, step as camStep } from './camera.js';
+import { frame as inputFrame } from './input/index.js';
 import { FMT } from './gpu.js';
 
 export const TANH = 0.6, NEAR = 0.1;
+// vertical half-tangent: 0.6 legacy; portrait phones widen to 0.75 (SA 15.8). Landscape / desktop
+// is always 0.6, so the projection is the legacy one bit-for-bit there.
+export let FOVT = 0.6;
 let EXPO = 0.62, RAYS = 0.54;
 export let W = 0, H = 0, DW = 0, DH = 0;
-export const PIXMAX = 2560 * 1440, PIXMIN = mob ? 25e4 : 5e5, DETMIN = 0.4;
-export let pix = +SV[1] || (LV > 1 ? 41e4 : mob ? 1280 * 720 : PIXMAX), det = +SV[2] || 1;
+export const PIXMAX = 2560 * 1440, PIXMIN = LV === 3 ? 16e4 : mob ? 25e4 : 5e5, DETMIN = 0.4, DETMAX = LV === 3 ? 0.7 : 1, T30 = LV === 3 ? 2 : 1;
+export let pix = +SV[1] || (LV === 3 ? 23e4 : LV > 1 ? 41e4 : mob ? 1280 * 720 : PIXMAX), det = +SV[2] || (LV === 3 ? 0.7 : 1);
 let dynN = 0, dynT = 0, dynG = 0, dynGN = 0, dynBad = 0, dynOk = 0, dynWait = 3;
 export let passScene, passRays, passBlur, bgBlur, passPost, bgPost, bloomPass = [], bloomBG = [], targets = [];
 const NB = 6;
@@ -106,6 +110,7 @@ export const setLookParams = (p) => { EXPO = 0.62 * (p?.light?.exposure ?? 1); R
 // ---------------------------------------------------------------- render targets (rebuilt on resize)
 let vDp = null, vRes = null;
 function resize() {
+  FOVT = isMobile && innerHeight > innerWidth ? 0.75 : 0.6; // portrait phones: wider view (SA 15.8)
   DW = max(2, Math.round(canvas.clientWidth * devicePixelRatio)); DH = max(2, Math.round(canvas.clientHeight * devicePixelRatio));
   const s = min(1, sqrt(pix / (DW * DH)));
   const w = max(2, Math.round(DW * s) & ~1), h = max(2, Math.round(DH * s) & ~1);
@@ -132,7 +137,9 @@ function resize() {
     { binding: 3, resource: vRay2 }, { binding: 4, resource: vBl[0] }, { binding: 5, resource: vDp }] });
   bloomPass = []; bloomBG = [];
   // down: res -> b0 -> ... -> b5 ; up: b5 -> b4 (additive) ... -> b0
-  for (let i = 0; i < NB; i++) { bloomPass.push({ colorAttachments: [colorAtt(vBl[i], true)] }); bloomBG.push(blitBG(i ? vBl[i - 1] : vRes)); }
+  // level 3 starts the chain at b1: the bloom is quarter-resolution (SA 15.7)
+  const B0 = LV === 3 ? 1 : 0;
+  for (let i = B0; i < NB; i++) { bloomPass.push({ colorAttachments: [colorAtt(vBl[i], true)] }); bloomBG.push(blitBG(i ? vBl[i - 1] : vRes)); }
   for (let i = NB - 1; i > 0; i--) { bloomPass.push({ colorAttachments: [colorAtt(vBl[i - 1], false)] }); bloomBG.push(blitBG(vBl[i])); }
   UB[52] = W; UB[53] = H; UB[54] = 1 / W; UB[55] = 1 / H;
   if (afterResize) afterResize(RT);
@@ -176,7 +183,7 @@ const rowOrd = new Uint8Array(16);
 export function drawCells(r, start, lo, hi, mar, indexed, verts, minD, maxD, nSolid) {
   const cx = F[CX], cy = F[CY], cz = F[CZ], fx = F[FX], fy = F[FY], fz = F[FZ], rx = F[RX], rz = F[RZ], ux = F[UX], uy = F[UY], uz = F[UZ];
   const ds = indexed === 1 ? 1 : det * det;
-  const tx = TANH * W / H, hw = CELLW * 0.5, ex = hw + mar, min2 = minD * minD * ds, max2 = maxD * maxD * ds;
+  const tx = FOVT * W / H, hw = CELLW * 0.5, ex = hw + mar, min2 = minD * minD * ds, max2 = maxD * maxD * ds;
   for (let k = 0; k < CELLS; k++) {
     const rw = rowOrd[k], row = rw * CELLS, pz = OZ + (rw + 0.5) * CELLW - cz, hz = max(abs(pz) - hw, 0);
     let run = -1;
@@ -188,7 +195,7 @@ export function drawCells(r, start, lo, hi, mar, indexed, verts, minD, maxD, nSo
           const px = OX + (x + 0.5) * CELLW - cx, py = (l + h) * 0.5 - cy, ey = (h - l) * 0.5 + mar, hx = max(abs(px) - hw, 0), h2 = hx * hx + hz * hz;
           if (h2 < max2 && h2 >= min2) {
             const lim = px * fx + py * fy + pz * fz + ex * abs(fx) + ey * abs(fy) + ex * abs(fz);
-            if (lim >= 0 && abs(px * rx + pz * rz) - ex * (abs(rx) + abs(rz)) <= lim * tx) v = abs(px * ux + py * uy + pz * uz) - ex * (abs(ux) + abs(uz)) - ey * abs(uy) <= lim * TANH;
+            if (lim >= 0 && abs(px * rx + pz * rz) - ex * (abs(rx) + abs(rz)) <= lim * tx) v = abs(px * ux + py * uy + pz * uz) - ex * (abs(ux) + abs(uz)) - ey * abs(uy) <= lim * FOVT;
           }
         }
       }
@@ -210,14 +217,14 @@ function render() {
   const cp = cos(pitch), fy = sin(pitch), rx = cos(yaw), rz = sin(yaw), fx = cp * rz, fz = -cp * rx;
   const ux = -rz * fy, uy = rz * fx - rx * fz, uz = rx * fy;
   F[FX] = fx; F[FY] = fy; F[FZ] = fz; F[RX] = rx; F[RZ] = rz; F[UX] = ux; F[UY] = uy; F[UZ] = uz;
-  const asp = W / H, sx = 1 / (TANH * asp), sy = 1 / TANH, m = UB;
+  const asp = W / H, sx = 1 / (FOVT * asp), sy = 1 / FOVT, m = UB;
   m[0] = rx * sx; m[4] = 0; m[8] = rz * sx; m[12] = -(rx * cx + rz * cz) * sx;
   m[1] = ux * sy; m[5] = uy * sy; m[9] = uz * sy; m[13] = -(ux * cx + uy * cy + uz * cz) * sy;
   m[2] = 0; m[6] = 0; m[10] = 0; m[14] = NEAR;
   m[3] = fx; m[7] = fy; m[11] = fz; m[15] = -(fx * cx + fy * cy + fz * cz);
   m[32] = cx; m[33] = cy; m[34] = cz; m[35] = F[TIME];
-  m[36] = rx; m[37] = 0; m[38] = rz; m[39] = TANH * asp;
-  m[40] = ux; m[41] = uy; m[42] = uz; m[43] = TANH;
+  m[36] = rx; m[37] = 0; m[38] = rz; m[39] = FOVT * asp;
+  m[40] = ux; m[41] = uy; m[42] = uz; m[43] = FOVT;
   m[44] = fx; m[45] = fy; m[46] = fz; m[47] = NEAR;
   m[51] = zoneFactor ? zoneFactor(cx, cz) : 0;
   let ek = (-cy - 8) / 26; ek = ek < 0 ? 0 : ek > 1 ? 1 : ek;
@@ -272,25 +279,27 @@ function frame(now) {
   if (giftFrame) giftFrame();
   const dtr = now - F[LAST]; F[LAST] = now;
   let dt = dtr / 1000; if (dt > 0.1) dt = 0.1;
-  // Dynamic resolution for 60 fps: every second (0.4 s behind the menu) scale the load by k
+  // Dynamic resolution for 60 fps (level 3 targets 30 fps: thresholds x2): every second (0.4 s
+  // behind the menu) scale the load by k
   if (!FROZEN && dtr < 1e3 && (dynT += dtr) > 0 && (dynN++, dynT > (isMenu() ? 400 : 1000))) {
     const a = dynT / dynN, g = dynGN ? dynG / dynGN : 0; let k = 1;
     // with GPU timing: keep it between 9.8 and 13.6 ms
-    if (g) { if (g > 13.6 || g < 9.8) k = 11.7 / g; }
+    if (g) { if (g > 13.6 * T30 || g < 9.8 * T30) k = 11.7 * T30 / g; }
     // without: slow for two periods in a row means fewer pixels, and twice as long before trying to go back up
-    else if (a > 17.6) { dynOk = 0; if (++dynBad > 1) { k = 15 / a; dynBad = 0; dynWait = min(dynWait * 2, 60); } }
+    else if (a > 17.6 * T30) { dynOk = 0; if (++dynBad > 1) { k = 15 * T30 / a; dynBad = 0; dynWait = min(dynWait * 2, 60); } }
     // at the display's rate there is no telling if there is room, so try a little more now and then
-    else { dynBad = 0; if (a < 12.5) k = 15 / a; else if (++dynOk > dynWait) { k = 1.17; dynOk = 0; } }
+    else { dynBad = 0; if (a < 12.5 * T30) k = 15 * T30 / a; else if (++dynOk > dynWait) { k = 1.17; dynOk = 0; } }
     k = k < 0.5 ? 0.5 : k > 1.7 ? 1.7 : k; const top = min(PIXMAX, DW * DH), mid = max(top / 2, PIXMIN), was = pix + det;
     // too slow: pixels down to `mid` first, then draw distance, then the remaining pixels; faster goes back the same way
-    if (k < 1 ? pix > mid || det <= DETMIN : pix < mid || det >= 1) {
-      const end = k < 1 ? (det > DETMIN ? mid : PIXMIN) : det < 1 ? mid : top;
+    if (k < 1 ? pix > mid || det <= DETMIN : pix < mid || det >= DETMAX) {
+      const end = k < 1 ? (det > DETMIN ? mid : PIXMIN) : det < DETMAX ? mid : top;
       pix *= k; if (k < 1 ? pix < end : pix > end) pix = end;
-    } else { det *= sqrt(k); det = det < DETMIN ? DETMIN : det > 1 ? 1 : det; }
+    } else { det *= sqrt(k); det = det < DETMIN ? DETMIN : det > DETMAX ? DETMAX : det; }
     if (was !== pix + det) keep(KEY, [LV, pix < top ? pix | 0 : '', det]); // nothing kept at full resolution
     dynN = dynT = dynG = dynGN = 0; resize();
   }
   F[TIME] += dt;
+  inputFrame(dt); // gate 5: merged gamepad / virtual-stick / gyro extras (no-op unless attached)
   camStep(dt);
   if (theme?.update) theme.update(dt, F[TIME]);
   if (renderHook) renderHook(); else render();
