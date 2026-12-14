@@ -58,7 +58,12 @@ ok('T-05 near hint fires', g.toast.includes('附近有一個') && g.toast.includ
 ok('T-05 nothing collected yet', g.found === '', g.found);
 
 // ---- T-05: collect all letters in scrambled order, toast counts down
-const order = [2, 0, 3, NL - 1, 1].slice(0, NL);
+// the visit order must be a permutation for ANY letter count (gate 4: configs other than 5 letters);
+// the old literal [2,0,3,NL-1,1] revisited an index and dropped one when NL=4.
+const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+let step = 1; for (let s = 2; s < NL; s++) if (gcd(s, NL) === 1) { step = s; break; }
+if (NL > 1 && step === 1) step = NL - 1;               // NL-1 is coprime with NL
+const order = [...Array(NL).keys()].map((i) => (2 + i * step) % NL);
 for (let i = 0; i < order.length; i++) {
   const k = order[i];
   await p.evaluate((x, y, z) => __cam(x, y, z), L[k][0], L[k][1], L[k][2]);
