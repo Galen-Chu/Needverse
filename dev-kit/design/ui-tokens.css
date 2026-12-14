@@ -1,0 +1,78 @@
+/* ============================================================================
+   Needverse UI design tokens (SA 11.5)
+   The build writes <html data-theme="ocean|space" data-preset="...">; every UI colour comes from these
+   variables. Ocean values are taken from the accepted ocean gift (reference/ocean-current/source/template.html).
+   Space values are new (design proposal, to be confirmed at the space acceptance gate).
+   ============================================================================ */
+
+:root,
+[data-theme="ocean"] {
+  /* page + panels */
+  --nv-bg: #1a1208;              /* page background behind the canvas, loading screen */
+  --nv-panel: #1a1208cc;         /* toast / button background (80 % alpha) */
+  --nv-panel-edge: #4d3a12;      /* menu panel border, subtle lines */
+  --nv-shadow: #2d1c03;          /* text shadow, deep panel shade */
+  /* text */
+  --nv-text: #fff8e8;            /* body text */
+  --nv-text-soft: #fff0b8;       /* secondary text, key captions */
+  --nv-accent: #ffe39a;          /* title gradient middle, day line, toast ring */
+  --nv-accent-strong: #f0b43c;   /* buttons, card ring, glow */
+  --nv-accent-deep: #e0a02a;     /* title gradient end, pressed state */
+  --nv-error: #ff5e5b;           /* error messages */
+  /* treasure card (paper look) */
+  --nv-card-top: #fff8e8f2;
+  --nv-card-bottom: #f6e3b8f2;
+  --nv-card-text: #3b2706;
+  --nv-card-ring: #f0b43c;
+  --nv-card-glow: #f0b43c99;
+  /* title gradient */
+  --nv-title-gradient: linear-gradient(90deg, #fff, #ffe39a, #e0a02a);
+}
+
+[data-theme="space"] {
+  --nv-bg: #07051a;
+  --nv-panel: #120b2ecc;
+  --nv-panel-edge: #2e2363;
+  --nv-shadow: #000000;
+  --nv-text: #f4ecff;
+  --nv-text-soft: #cfc3ff;
+  --nv-accent: #ffd6f2;          /* rose, matches the star-forming regions */
+  --nv-accent-strong: #b9a2ff;   /* violet buttons and rings */
+  --nv-accent-deep: #7c6cff;
+  --nv-error: #ff6b8a;
+  /* treasure card: star-core casket, glowing glass instead of paper */
+  --nv-card-top: #1c1446f0;
+  --nv-card-bottom: #0d0a26f0;
+  --nv-card-text: #f4ecff;
+  --nv-card-ring: #b9a2ff;
+  --nv-card-glow: #ffd6f299;
+  --nv-title-gradient: linear-gradient(90deg, #fff, #ffd6f2, #b9d4ff);
+}
+
+/* Preset-level tweaks are allowed but optional; keep them to accents only, e.g. */
+[data-preset="deep-canyon"] { --nv-accent: #9fe8ff; --nv-accent-strong: #4fc3e8; }
+[data-preset="black-hole-abyss"] { --nv-accent: #ffc58a; --nv-accent-strong: #ff9a4a; }
+
+/* Shared metrics (from the accepted ocean template) */
+:root {
+  --nv-font: system-ui, "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", sans-serif;
+  --nv-title-size: 3.6em;
+  --nv-title-tracking: .08em;
+  --nv-toast-size: 1.15em;
+  --nv-toast-bottom: 12%;
+  --nv-radius-pill: 2em;
+  --nv-radius-card: 1em;
+  --nv-card-width: min(26em, 80vw);
+  --nv-fade: .8s;                /* toast fade */
+  --nv-card-fade: 1s;            /* card fade + rise */
+}
+
+/* ---------------------------------------------------------------------------- mobile (SA 15.8), all themes */
+:root {
+  --nv-touch-min: 44px;          /* minimum hit area for every on-screen button */
+  --nv-hud-gap: 12px;            /* gap between HUD buttons */
+  --nv-hud-inset: max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom));
+  --nv-mobile-text-min: 15px;    /* toasts and card text never shrink below this */
+  --nv-mobile-card-width: 90vw;
+  --nv-stick-size: 120px;        /* virtual stick (off by default) */
+}

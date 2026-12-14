@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>銀河原型</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-family: system-ui, "Microsoft JhengHei", "PingFang TC", sans-serif; color: #f4ecff; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
+  canvas:active { cursor: grabbing; }
+  #hud { position: fixed; left: 1.4em; top: 1.2em; pointer-events: none; text-shadow: 0 1px 6px #000; }
+  #hud h1 { margin: 0; font-size: 1.7em; font-weight: 800; letter-spacing: .08em; background: linear-gradient(90deg, #fff, #ffd6f2, #b9d4ff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  #hud p { margin: .35em 0 0; font-size: .85em; opacity: .8; letter-spacing: .06em; }
+  #keys { position: fixed; left: 1.4em; bottom: 1.2em; font-size: .8em; line-height: 1.9; opacity: .75; pointer-events: none; text-shadow: 0 1px 6px #000; }
+  #keys b { display: inline-block; min-width: 1.4em; padding: 0 .35em; margin-right: .2em; border: 1px solid #ffffff55; border-radius: .3em; text-align: center; font-weight: 600; }
+  #vp { position: fixed; right: 1.4em; top: 1.2em; display: flex; flex-direction: column; gap: .45em; }
+  #vp button { font: inherit; font-size: .85em; padding: .45em 1em; color: #f4ecff; background: #160b2acc; border: 1px solid #ffffff33; border-radius: 2em; cursor: pointer; text-align: left; letter-spacing: .05em; }
+  #vp button:hover { background: #2a1650ee; border-color: #ffd6f2aa; }
+  #t { position: fixed; left: 50%; bottom: 11%; transform: translateX(-50%); padding: .6em 1.5em; border-radius: 2em; background: #120822cc; box-shadow: 0 0 0 1px #ffd6f280; font-size: 1.05em; letter-spacing: .1em; opacity: 0; transition: opacity .8s; pointer-events: none; white-space: nowrap; }
+  #t.on { opacity: 1; }
+  #load { position: fixed; inset: 0; display: grid; place-items: center; background: #000; font-size: 1.05em; letter-spacing: .15em; transition: opacity 1.2s; }
+  #load.gone { opacity: 0; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud"><h1 id="title"></h1><p id="sub"></p></div>
+<div id="vp"></div>
+<div id="keys">
+  <div><b>拖曳</b>轉視角</div>
+  <div><b>W</b><b>A</b><b>S</b><b>D</b>飛行　<b>Q</b><b>E</b>下 / 上</div>
+  <div><b>Shift</b>加速　<b>1</b>–<b>4</b>景點</div>
+</div>
+<div id="t"></div>
+<div id="load">正在生成星系…</div>
+<script>
+'use strict';
+// ============================================================================
+// CONFIG: the gift layer (same idea as the seabed version): the name seeds the galaxy
+// ============================================================================
+const CONFIG = {
+  name: '泰霖 Wayne',
+  title: '泰霖的銀河',
+  places: ['銀河全景', '從側面看', '旋臂裡的星雲', '帶環的行星'],
+};
+const Q = new URLSearchParams(location.search).get('q') === 'low' || location.hash === '#low' ? 0.25 : 1; // ?q=low or #low: a quarter of the stars, for slower computers
+
+// ---------------------------------------------------------------- seeded random
+const SEED = (() => { let h = 0x811c9dc5; for (const c of CONFIG.name) { h ^= c.codePointAt(0); h = Math.imul(h, 16777619); } return h >>> 0; })();
+let _s = SEED;
+const rnd = () => { _s = (_s + 0x6D2B79F5) | 0; let t = Math.imul(_s ^ (_s >>> 15), 1 | _s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+const rr = (a, b) => a + (b - a) * rnd();
+const gauss = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(6.2831853 * rnd());
+const { sin, cos, sqrt, pow, exp, log, min, max, abs, PI, hypot, atan2 } = Math;
+const TAU = 2 * PI;
+
+// ---------------------------------------------------------------- galaxy shape from the seed
+const G = {
+  arms: 2 + (SEED % 3),                          // 2-4 spiral arms
+  pitch: (13 + (SEED >>> 3) % 9) * PI / 180,      // arm pitch angle
+  R: 1000,                                        // disc radius
+  r0: 60,                                         // where the arms start
+  hue: (SEED >>> 8) % 3,                          // colour mood: 0 rose, 1 violet, 2 teal
+};
+const armAngle = (k, r) => k * TAU / G.arms + log(max(r, G.r0) / G.r0) / Math.tan(G.pitch);
+// the planet's star sits on arm 0; everything rotates relative to it, so it stays put
+const RS = 560, THS = armAngle(0, RS) + 0.06;
+const SUN = [cos(THS) * RS, 1.5, sin(THS) * RS];
+const PLANET = [SUN[0] + 7.5, SUN[1] + 0.9, SUN[2] + 5.0], PR = 0.55;
+
+const PAL = [
+  { young: [0.62, 0.78, 1.0], hii: [1.0, 0.30, 0.55], core: [1.0, 0.78, 0.52], glow: [0.50, 0.62, 1.0], dust: [0.42, 0.26, 0.18] },
+  { young: [0.70, 0.72, 1.0], hii: [0.92, 0.32, 1.0], core: [1.0, 0.80, 0.62], glow: [0.62, 0.52, 1.0], dust: [0.38, 0.24, 0.26] },
+  { young: [0.58, 0.88, 1.0], hii: [1.0, 0.42, 0.32], core: [1.0, 0.84, 0.58], glow: [0.42, 0.74, 1.0], dust: [0.36, 0.28, 0.20] },
+][G.hue];
+const starCol = (t) => t < 0.25 ? [0.62, 0.74, 1.0] : t < 0.5 ? [0.86, 0.9, 1.0] : t < 0.75 ? [1.0, 0.93, 0.82] : [1.0, 0.72, 0.48]; // hot to cool
+
+// ---------------------------------------------------------------- particles: 8 floats each (r, theta, y, seed, r, g, b, size/lum)
+function makeStars(n) {
+  const a = new Float32Array(n * 8);
+  for (let i = 0; i < n; i++) {
+    const u = rnd(); let r, th, y, col, lum;
+    if (u < 0.17) { // bulge: a squashed ball of old warm stars
+      const s = 150 * pow(rnd(), 1.8), ph = Math.acos(rr(-1, 1)), az = rnd() * TAU;
+      r = s * sin(ph); th = az; y = s * cos(ph) * 0.55; col = starCol(rr(0.55, 1)); lum = pow(rnd(), 5) * 4 + 0.35;
+    } else if (u < 0.72) { // arms: young blue stars, spreading wider further out
+      r = G.r0 + 980 * pow(rnd(), 0.85); const k = (rnd() * G.arms) | 0, spread = 0.10 + 0.22 * r / G.R;
+      th = armAngle(k, r) + gauss() * spread; y = gauss() * (4 + 6 * r / G.R);
+      col = rnd() < 0.45 ? PAL.young.map((c) => c * rr(0.9, 1.1)) : starCol(rnd()); lum = pow(rnd(), 6) * 14 + 0.3;
+    } else { // the disc between the arms
+      r = min(-300 * log(1 - rnd() * 0.97), 1150); th = rnd() * TAU; y = gauss() * 11; col = starCol(rr(0.2, 1)); lum = pow(rnd(), 6) * 6 + 0.25;
+    }
+    a.set([r, th, y, rnd(), col[0], col[1], col[2], lum], i * 8);
+  }
+  return a;
+}
+// soft gas: blue arm glow, pink star-forming knots, a warm core
+function makeGas(n) {
+  const a = [];
+  for (let i = 0; i < n; i++) {
+    const u = rnd();
+    if (u < 0.12) { const s = 160 * pow(rnd(), 1.3), az = rnd() * TAU; a.push(s, az, gauss() * 22 * (1 - s / 200), rnd(), ...PAL.core.map((c) => c * 0.11), rr(45, 110)); }
+    else if (u < 0.45) { const r = G.r0 + 960 * pow(rnd(), 0.9), k = (rnd() * G.arms) | 0; a.push(r, armAngle(k, r) + gauss() * (0.11 + 0.17 * r / G.R), gauss() * 7, rnd(), ...PAL.glow.map((c) => c * 0.045), rr(35, 85)); }
+    else if (u < 0.62) { const r = min(-320 * log(1 - rnd() * 0.96), 1150); const m = rnd(); a.push(r, rnd() * TAU, gauss() * 12, rnd(), ...PAL.glow.map((c, i) => (c * m + PAL.core[i] * (1 - m)) * 0.022), rr(70, 150)); }
+    else { // HII knots: a few blobs clumped together on the arms
+      const r = G.r0 + 70 + 880 * rnd(), k = (rnd() * G.arms) | 0, th = armAngle(k, r) + gauss() * 0.06, y = gauss() * 3;
+      for (let j = 0; j < 4; j++) a.push(r + gauss() * 8, th + gauss() * 8 / r, y + gauss() * 2, rnd(), ...PAL.hii.map((c) => c * rr(0.22, 0.45)), rr(7, 20));
+    }
+  }
+  // a big rose nebula next to the planet's star (viewpoint 3)
+  for (let j = 0; j < 320; j++) { const r = RS + 28 + gauss() * 12, th = THS - 0.07 + gauss() * 13 / RS; a.push(r, th, 9 + gauss() * 6, rnd(), ...PAL.hii.map((c) => c * rr(0.05, 0.13)), rr(4, 15)); }
+  for (let j = 0; j < 90; j++) { const r = RS + 22 + gauss() * 15, th = THS - 0.07 + gauss() * 17 / RS; a.push(r, th, 9 + gauss() * 8, rnd(), ...PAL.glow.map((c) => c * 0.05), rr(8, 22)); }
+  return new Float32Array(a);
+}
+// dark dust lanes along the inner edge of each arm
+function makeDust(n) {
+  const a2 = [];
+  for (let i = 0; i < n; i++) {
+    const r = G.r0 + 40 + 900 * pow(rnd(), 0.8), k = (rnd() * G.arms) | 0, th = armAngle(k, r) - 0.11 - 0.05 * r / G.R + gauss() * 0.06, y = gauss() * 2.4, sz = rr(16, 44);
+    if (hypot(cos(th) * r - SUN[0], sin(th) * r - SUN[2]) < 90) continue; // keep the planet's neighbourhood clear
+    a2.push(r, th, y, rnd(), ...PAL.dust, sz);
+  }
+  return new Float32Array(a2);
+}
+
+// ============================================================================
+// SHADERS
+// ============================================================================
+const COMMON = /* wgsl */`
+struct U { vp: mat4x4f, cam: vec4f, res: vec4f, fwd: vec4f, right: vec4f, up: vec4f, sun: vec4f, planet: vec4f, gal: vec4f };
+@group(0) @binding(0) var<uniform> u: U;
+// galaxy rotation, relative to the planet's star (gal.x = time, gal.y = its angular speed)
+fn spin(r: f32, th: f32, y: f32) -> vec3f {
+  let a = th + (55. / max(r, 55.) - u.gal.y) * u.gal.x;
+  return vec3f(cos(a) * r, y, sin(a) * r);
+}
+fn h31(p: vec3f) -> f32 { var q = fract(p * .1031); q += dot(q, q.zyx + 31.32); return fract((q.x + q.y) * q.z); }
+fn vn(p: vec3f) -> f32 {
+  let i = floor(p); let f = fract(p); let w = f * f * (3. - 2. * f);
+  return mix(mix(mix(h31(i), h31(i + vec3f(1, 0, 0)), w.x), mix(h31(i + vec3f(0, 1, 0)), h31(i + vec3f(1, 1, 0)), w.x), w.y),
+             mix(mix(h31(i + vec3f(0, 0, 1)), h31(i + vec3f(1, 0, 1)), w.x), mix(h31(i + vec3f(0, 1, 1)), h31(i + vec3f(1, 1, 1)), w.x), w.y), w.z);
+}
+fn fbm(p0: vec3f) -> f32 { var p = p0; var s = 0.; var a = .5; for (var i = 0; i < 5; i++) { s += a * vn(p); p = p * 2.03 + vec3f(1.7, 9.2, 3.1); a *= .5; } return s; }
+const CORNER = array<vec2f, 6>(vec2f(-1, -1), vec2f(1, -1), vec2f(1, 1), vec2f(-1, -1), vec2f(1, 1), vec2f(-1, 1));
+`;
+
+const SHADERS = COMMON + /* wgsl */`
+// ---------------------------------------------------------------- background: far stars and a faint haze
+struct VB { @builtin(position) p: vec4f, @location(0) uv: vec2f };
+@vertex fn vsFull(@builtin(vertex_index) i: u32) -> VB {
+  let uv = vec2f(f32((i << 1u) & 2u), f32(i & 2u)); var o: VB; o.p = vec4f(uv * 2. - 1., 0., 1.); o.uv = vec2f(uv.x, 1. - uv.y); return o;
+}
+@fragment fn fsBack(v: VB) -> @location(0) vec4f {
+  let q = (v.uv * 2. - 1.) * vec2f(u.res.x / u.res.y, -1.) * u.gal.w;
+  let d = normalize(u.fwd.xyz + q.x * u.right.xyz + q.y * u.up.xyz);
+  var c = vec3f(0.);
+  for (var k = 0; k < 2; k++) {
+    let s = 160. + f32(k) * 230.; let g = d * s; let cell = floor(g); let h = h31(cell + f32(k) * 17.);
+    if (h > .9) { let c0 = cell + .5 + (vec3f(h31(cell + 3.), h31(cell + 7.), h31(cell + 11.)) - .5) * .7; let e = length(g - c0);
+      c += mix(vec3f(.7, .8, 1.), vec3f(1., .85, .7), h31(cell + 5.)) * exp(-e * e * 90.) * pow((h - .9) * 10., 3.) * .7; }
+  }
+  c += vec3f(.012, .010, .022) * fbm(d * 3.) ;
+  return vec4f(c, 1.);
+}
+
+// ---------------------------------------------------------------- stars: additive points, never smaller than ~1.4 px
+struct VS { @builtin(position) p: vec4f, @location(0) uv: vec2f, @location(1) c: vec3f };
+@vertex fn vsStar(@builtin(vertex_index) vi: u32, @location(0) a: vec4f, @location(1) b: vec4f) -> VS {
+  let w = spin(a.x, a.y, a.z); var o: VS; let cp = u.vp * vec4f(w, 1.); let d = length(w - u.cam.xyz);
+  let flux = b.w / (1. + d * d * .0009);
+  let px = clamp(1.4 + 1.6 * sqrt(flux) + 30. * b.w * .012 / max(d, .1), 1.4, 14.);
+  let tw = .85 + .15 * sin(u.cam.w * (1.3 + a.w * 3.) + a.w * 60.);
+  let cr = CORNER[vi % 6u]; o.p = cp + vec4f(cr * px * u.res.zw * 2. * cp.w, 0., 0.);
+  if (cp.w < .05) { o.p = vec4f(2., 2., 2., 1.); }
+  o.uv = cr * px; o.c = b.rgb * flux * tw * 1.4 / (px * px * .35); return o;
+}
+@fragment fn fsStar(v: VS) -> @location(0) vec4f { return vec4f(v.c * exp(-dot(v.uv, v.uv) * 1.6), 0.); }
+
+// ---------------------------------------------------------------- gas and dust: world-space soft billboards
+struct VG { @builtin(position) p: vec4f, @location(0) uv: vec2f, @location(1) c: vec4f, @location(2) s: f32 };
+@vertex fn vsGas(@builtin(vertex_index) vi: u32, @location(0) a: vec4f, @location(1) b: vec4f) -> VG {
+  let w0 = spin(a.x, a.y, a.z); let cr = CORNER[vi % 6u]; let rot = a.w * 6.28;
+  let rc = vec2f(cr.x * cos(rot) - cr.y * sin(rot), cr.x * sin(rot) + cr.y * cos(rot));
+  let w = w0 + (u.right.xyz * rc.x + u.up.xyz * rc.y) * b.w;
+  let d = length(w0 - u.cam.xyz);
+  var o: VG; o.p = u.vp * vec4f(w, 1.); o.uv = cr; o.s = a.w;
+  // fade when the camera is inside it, and when it would fill the screen
+  let px = b.w / max(d, .01) / u.gal.w * u.res.y * .5; // on-screen radius in pixels
+  // fade when the camera is inside it; big on-screen puffs are dimmed, or a view along the arm adds up to white
+  let fade = smoothstep(b.w * .6, b.w * 2.5, d) * smoothstep(u.res.y * 1.4, u.res.y * .5, px) * pow(min(1., u.res.y * .12 / px), .8) * u.sun.w; // sun.w: gas level for where the camera is
+  o.c = vec4f(b.rgb, fade); return o;
+}
+fn puff(v: VG) -> f32 {
+  let r = length(v.uv); if (r > 1.) { discard; }
+  let n = vn(vec3f(v.uv * 2.2, v.s * 40.)) * .65 + vn(vec3f(v.uv * 5.1, v.s * 40. + 7.)) * .35;
+  return pow(1. - r, 1.6) * (.35 + n * 1.1) * v.c.a;
+}
+@fragment fn fsGas(v: VG) -> @location(0) vec4f { return vec4f(v.c.rgb * puff(v), 0.); }
+@fragment fn fsDust(v: VG) -> @location(0) vec4f { let a = clamp(puff(v) * .7, 0., .5); return vec4f(mix(vec3f(1.), v.c.rgb, a), 1.); }
+
+// ---------------------------------------------------------------- the planet's star: a big soft glow with spikes
+@vertex fn vsSun(@builtin(vertex_index) vi: u32) -> VG {
+  let cr = CORNER[vi % 6u]; let s = 26.; let w = u.sun.xyz + (u.right.xyz * cr.x + u.up.xyz * cr.y) * s;
+  var o: VG; o.p = u.vp * vec4f(w, 1.); o.uv = cr; o.c = vec4f(1.); o.s = 0.; return o;
+}
+@fragment fn fsSun(v: VG) -> @location(0) vec4f {
+  let r = length(v.uv) * 26.; let core = exp(-r * r * 9.) * 60.; let halo = exp(-r * 1.4) * 1.4 + exp(-r * .45) * .06;
+  let sp = (exp(-abs(v.uv.x) * 900.) + exp(-abs(v.uv.y) * 900.)) * exp(-r * .18) * 1.2;
+  return vec4f(vec3f(1., .86, .66) * (core + halo + sp), 0.);
+}
+
+// ---------------------------------------------------------------- the planet: ray traced sphere + rings on a camera-facing quad
+struct VP { @builtin(position) p: vec4f, @location(0) w: vec3f };
+@vertex fn vsPlanet(@builtin(vertex_index) vi: u32) -> VP {
+  let cr = CORNER[vi % 6u]; let c = u.planet.xyz; let s = u.planet.w * 2.7;
+  let toC = normalize(c - u.cam.xyz);
+  // push the quad toward the camera so the front of the rings is never clipped
+  let w = c - toC * s + (u.right.xyz * cr.x + u.up.xyz * cr.y) * s * 2.2;
+  var o: VP; o.p = u.vp * vec4f(w, 1.); o.w = w; return o;
+}
+struct FO { @location(0) c: vec4f, @builtin(frag_depth) z: f32 };
+fn sph(ro: vec3f, rd: vec3f, c: vec3f, r: f32) -> f32 { let oc = ro - c; let b = dot(oc, rd); let h = b * b - dot(oc, oc) + r * r; if (h < 0.) { return -1.; } return -b - sqrt(h); }
+@fragment fn fsPlanet(v: VP) -> FO {
+  let ro = u.cam.xyz; let rd = normalize(v.w - ro); let C = u.planet.xyz; let R = u.planet.w;
+  let L = normalize(u.sun.xyz - C);
+  let ax = normalize(vec3f(.25, 1., .18)); // spin axis = ring normal
+  var t = 1e9; var col = vec3f(0.); var a = 0.;
+  let ts = sph(ro, rd, C, R);
+  // rings
+  let tr = dot(C - ro, ax) / dot(rd, ax);
+  var ringC = vec3f(0.); var ringA = 0.;
+  if (tr > 0.) {
+    let hp = ro + rd * tr; let q = length(hp - C) / R;
+    if (q > 1.35 && q < 2.45) {
+      let band = vn(vec3f(q * 38., 0., 0.)) * .6 + vn(vec3f(q * 110., 3., 0.)) * .4;
+      ringA = smoothstep(1.35, 1.45, q) * smoothstep(2.45, 2.3, q) * (.25 + .75 * band) * (1. - .7 * smoothstep(1.85, 1.9, q) * smoothstep(1.98, 1.93, q));
+      let shadow = select(1., .08, sph(hp, L, C, R) > 0.);
+      ringC = mix(vec3f(.85, .74, .62), vec3f(.62, .58, .66), band) * (.12 + 1.1 * shadow * (.35 + .65 * abs(dot(L, ax))));
+    }
+  }
+  // the sphere: oceans, continents, clouds, a thin blue rim
+  var sc = vec3f(0.); var sa = 0.;
+  if (ts > 0.) {
+    let p = ro + rd * ts; let n = normalize(p - C);
+    let tt = u.cam.w * .02; let cs = cos(tt); let sn = sin(tt);
+    let nr = vec3f(n.x * cs - n.z * sn, n.y, n.x * sn + n.z * cs);
+    let h = fbm(nr * 2.6 + 5.);
+    let lat = abs(dot(n, ax));
+    var base = mix(vec3f(.02, .09, .22), vec3f(.05, .25, .38), smoothstep(.3, .5, h));
+    if (h > .52) { base = mix(vec3f(.16, .30, .12), vec3f(.55, .45, .30), smoothstep(.55, .72, h)); }
+    base = mix(base, vec3f(.92), smoothstep(.82, .9, lat));
+    let cl = smoothstep(.5, .75, fbm(nr * 4. + vec3f(tt * 3., 0., 0.) + 11.));
+    let dl = max(dot(n, L), 0.);
+    var c = mix(base, vec3f(1.), cl * .85) * (dl * 1.25 + .015);
+    let spec = pow(max(dot(reflect(-L, n), -rd), 0.), 40.) * (1. - step(.52, h)) * (1. - cl) * dl;
+    c += vec3f(1., .9, .75) * spec * .6;
+    let night = (1. - smoothstep(-.05, .1, dot(n, L))) * step(.55, h) * step(.86, h31(floor(nr * 90.))) * (1. - cl);
+    c += vec3f(1., .7, .35) * night * .5;
+    let rim = pow(1. - max(dot(n, -rd), 0.), 3.) * (dot(n, L) * .6 + .4);
+    c += vec3f(.35, .6, 1.) * max(rim, 0.) * 1.1;
+    sc = c; sa = 1.;
+  }
+  // atmosphere halo just outside the limb
+  let oc = C - ro; let tc = dot(oc, rd); let dmin = length(oc - rd * tc);
+  let halo = select(0., exp(-(dmin - R) / R * 22.) * .6, ts < 0. && dmin > R && tc > 0.);
+  let lit = max(dot(normalize(ro + rd * tc - C), L) * .7 + .3, 0.);
+  var o: FO;
+  if (sa > 0. && (ringA <= 0. || ts < tr)) { col = sc; a = 1.; t = ts; }
+  else if (ringA > 0.) { col = ringC; a = ringA; t = tr; if (sa > 0.) { col = mix(sc, ringC, ringA); a = 1.; } }
+  col += vec3f(.35, .6, 1.) * halo * lit;
+  if (a <= 0.01 && halo < .002) { discard; }
+  let hit = ro + rd * select(tc, t, a > .01);
+  let cp = u.vp * vec4f(hit, 1.);
+  o.z = select(.9999999, cp.z / cp.w, a > .5);
+  o.c = vec4f(col, a);
+  return o;
+}
+
+// ---------------------------------------------------------------- post: bright pass, blur, tone map
+@group(1) @binding(0) var tA: texture_2d<f32>;
+@group(1) @binding(1) var tB: texture_2d<f32>;
+@group(1) @binding(2) var smp: sampler;
+@fragment fn fsBright(v: VB) -> @location(0) vec4f {
+  let c = textureSample(tA, smp, v.uv).rgb; let l = max(c.r, max(c.g, c.b));
+  return vec4f(c * smoothstep(.35, 2.5, l), 1.);
+}
+fn blur(v: VB, dir: vec2f) -> vec4f {
+  let px = dir / vec2f(textureDimensions(tA));
+  var s = textureSample(tA, smp, v.uv).rgb * .2;
+  let w = array<f32, 4>(.19, .14, .08, .035);
+  for (var i = 1; i < 5; i++) { let o = px * f32(i) * 1.6; s += (textureSample(tA, smp, v.uv + o).rgb + textureSample(tA, smp, v.uv - o).rgb) * w[i - 1]; }
+  return vec4f(s, 1.);
+}
+@fragment fn fsBlurH(v: VB) -> @location(0) vec4f { return blur(v, vec2f(1., 0.)); }
+@fragment fn fsBlurV(v: VB) -> @location(0) vec4f { return blur(v, vec2f(0., 1.)); }
+fn aces(x: vec3f) -> vec3f { return clamp((x * (2.51 * x + .03)) / (x * (2.43 * x + .59) + .14), vec3f(0.), vec3f(1.)); }
+@fragment fn fsOut(v: VB) -> @location(0) vec4f {
+  var c = textureSample(tA, smp, v.uv).rgb + textureSample(tB, smp, v.uv).rgb * .9;
+  c *= u.gal.z; let lum = dot(c, vec3f(.25, .6, .15));
+  c = mix(aces(c), c * (aces(vec3f(lum)).x / max(lum, 1e-4)), .55); // keep some hue when bright gas piles up
+  let q = v.uv - .5; c *= 1. - dot(q, q) * .55;
+  c += (h31(vec3f(v.p.xy, u.cam.w * 60.)) - .5) / 255.;
+  return vec4f(pow(c, vec3f(1. / 2.2)), 1.);
+}
+`;
+
+// ============================================================================
+// ENGINE
+// ============================================================================
+const $ = (id) => document.getElementById(id);
+const tEl = $('t'); let tTimer = 0;
+const toast = (m) => { tEl.textContent = m; tEl.className = 'on'; clearTimeout(tTimer); tTimer = setTimeout(() => (tEl.className = ''), 3200); };
+$('title').textContent = CONFIG.title;
+$('sub').textContent = `${G.arms} 條旋臂 · 由「${CONFIG.name}」生成的專屬星系`;
+
+(async () => {
+  if (!navigator.gpu) { $('load').textContent = '需要 WebGPU：請用最新版電腦版 Chrome 或 Edge 開啟'; return; }
+  const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+  if (!adapter) { $('load').textContent = '找不到可用的顯示卡（WebGPU）'; return; }
+  const device = await adapter.requestDevice();
+  const cv = $('c'), ctx = cv.getContext('webgpu'), FMT = navigator.gpu.getPreferredCanvasFormat();
+  ctx.configure({ device, format: FMT, alphaMode: 'opaque' });
+  const BU = GPUBufferUsage, TU = GPUTextureUsage;
+
+  await new Promise((r) => setTimeout(r, 30));
+  const stars = makeStars(Math.round(1400000 * Q)), gas = makeGas(4500), dust = makeDust(4000); // only the star count follows the quality setting
+  const buf = (a) => { const b = device.createBuffer({ size: a.byteLength, usage: BU.VERTEX | BU.COPY_DST }); device.queue.writeBuffer(b, 0, a); return b; };
+  const bStars = buf(stars), bGas = buf(gas), bDust = buf(dust);
+  const nStars = stars.length / 8, nGas = gas.length / 8, nDust = dust.length / 8;
+
+  const ub = device.createBuffer({ size: 256, usage: BU.UNIFORM | BU.COPY_DST }), U = new Float32Array(64);
+  const mod = device.createShaderModule({ code: SHADERS });
+  const info = await mod.getCompilationInfo(); for (const m of info.messages) if (m.type === 'error') { console.error(m.lineNum, m.message); $('load').textContent = 'shader error: ' + m.message; return; }
+  const HDR = 'rgba16float', DEPTH = 'depth32float';
+  const bgl0 = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: {} }] });
+  const bgl1 = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: {} }, { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: {} }, { binding: 2, visibility: GPUShaderStage.FRAGMENT, sampler: {} }] });
+  const L0 = device.createPipelineLayout({ bindGroupLayouts: [bgl0] }), L1 = device.createPipelineLayout({ bindGroupLayouts: [bgl0, bgl1] });
+  const bg0 = device.createBindGroup({ layout: bgl0, entries: [{ binding: 0, resource: { buffer: ub } }] });
+  const inst = [{ arrayStride: 32, stepMode: 'instance', attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x4' }, { shaderLocation: 1, offset: 16, format: 'float32x4' }] }];
+  const ADD = { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'one', dstFactor: 'one' } };
+  const MUL = { color: { srcFactor: 'zero', dstFactor: 'src' }, alpha: { srcFactor: 'zero', dstFactor: 'one' } };
+  const OVER = { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one' } };
+  const pipe = (vs, fs, o = {}) => device.createRenderPipeline({
+    layout: o.layout || L0, vertex: { module: mod, entryPoint: vs, buffers: o.buffers || [] },
+    fragment: { module: mod, entryPoint: fs, targets: [{ format: o.format || HDR, blend: o.blend }] },
+    primitive: { topology: 'triangle-list' },
+    depthStencil: o.noDepth ? undefined : { format: DEPTH, depthWriteEnabled: !!o.zw, depthCompare: o.zw ? 'less' : 'less-equal' },
+  });
+  const pBack = pipe('vsFull', 'fsBack', { zw: false }), pStar = pipe('vsStar', 'fsStar', { buffers: inst, blend: ADD }),
+    pGas = pipe('vsGas', 'fsGas', { buffers: inst, blend: ADD }), pDust = pipe('vsGas', 'fsDust', { buffers: inst, blend: MUL }),
+    pSun = pipe('vsSun', 'fsSun', { blend: ADD }), pPlanet = pipe('vsPlanet', 'fsPlanet', { zw: true, blend: OVER });
+  const pBright = pipe('vsFull', 'fsBright', { layout: L1, noDepth: true }), pBH = pipe('vsFull', 'fsBlurH', { layout: L1, noDepth: true }),
+    pBV = pipe('vsFull', 'fsBlurV', { layout: L1, noDepth: true }), pOut = pipe('vsFull', 'fsOut', { layout: L1, noDepth: true, format: FMT });
+  const smp = device.createSampler({ magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
+
+  // ---------------------------------------------------------------- render targets (rebuilt on resize)
+  let W = 0, H = 0, T = {};
+  function targets() {
+    const dpr = min(devicePixelRatio || 1, 1.5), w = max(2, Math.floor(cv.clientWidth * dpr)), h = max(2, Math.floor(cv.clientHeight * dpr));
+    if (w === W && h === H) return; W = w; H = h; cv.width = w; cv.height = h;
+    for (const k in T) T[k].destroy?.();
+    const tex = (w, h, f) => device.createTexture({ size: [w, h], format: f, usage: TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING });
+    T = { hdr: tex(w, h, HDR), depth: tex(w, h, DEPTH), b1: tex(w >> 2 || 1, h >> 2 || 1, HDR), b2: tex(w >> 2 || 1, h >> 2 || 1, HDR) };
+    const g = (a, b) => device.createBindGroup({ layout: bgl1, entries: [{ binding: 0, resource: a.createView() }, { binding: 1, resource: b.createView() }, { binding: 2, resource: smp }] });
+    T.gHdr = g(T.hdr, T.b2); T.gB1 = g(T.b1, T.b1); T.gB2 = g(T.b2, T.b2); T.gOut = g(T.hdr, T.b1);
+  }
+
+  // ---------------------------------------------------------------- camera: drag to look, WASD to fly, speed follows how close things are
+  const cam = { p: [0, 0, 0], yaw: 0, pit: 0 }, keys = {};
+  const lookAt = (p, t) => { cam.p = [...p]; const d = [t[0] - p[0], t[1] - p[1], t[2] - p[2]]; cam.yaw = atan2(d[0], -d[2]); cam.pit = atan2(d[1], hypot(d[0], d[2])); };
+  const VIEWS = [
+    () => [[-420, 1050, 1250], [0, -60, 0]],
+    () => [[1900, 70, -300], [0, 0, 0]],
+    () => { const n = [cos(THS - 0.07) * (RS + 28), 9, sin(THS - 0.07) * (RS + 28)], d = [n[0] - SUN[0], 0, n[2] - SUN[2]], l = hypot(d[0], d[2]);
+      return [[n[0] + d[2] / l * 75 + d[0] / l * 20, 34, n[2] - d[0] / l * 75 + d[2] / l * 20], n]; },
+    () => { const s = [SUN[0] - PLANET[0], 0, SUN[2] - PLANET[2]], l = hypot(s[0], s[2]); const sx = s[0] / l, sz = s[2] / l;
+      return [[PLANET[0] + sz * 2.3 + sx * 1.0, PLANET[1] + 1.25, PLANET[2] - sx * 2.3 + sz * 1.0], [PLANET[0] - sz * 0.25, PLANET[1] - 0.1, PLANET[2] + sx * 0.25]]; },
+  ];
+  let fly = null;
+  function go(i, instant) {
+    const [p, t] = VIEWS[i]();
+    if (instant) { lookAt(p, t); fly = null; }
+    else { const from = { p: [...cam.p], yaw: cam.yaw, pit: cam.pit }; lookAt(p, t); const to = { p: [...cam.p], yaw: cam.yaw, pit: cam.pit }; Object.assign(cam, { p: [...from.p], yaw: from.yaw, pit: from.pit }); fly = { from, to, t: 0 }; }
+    toast(CONFIG.places[i]);
+  }
+  CONFIG.places.forEach((n, i) => { const b = document.createElement('button'); b.textContent = `${i + 1}　${n}`; b.onclick = () => go(i); $('vp').appendChild(b); });
+  addEventListener('keydown', (e) => { keys[e.code] = 1; if (e.code >= 'Digit1' && e.code <= 'Digit4') go(e.code.charCodeAt(5) - 49); });
+  addEventListener('keyup', (e) => { keys[e.code] = 0; });
+  let drag = null;
+  cv.addEventListener('pointerdown', (e) => { drag = [e.clientX, e.clientY]; cv.setPointerCapture(e.pointerId); fly = null; });
+  cv.addEventListener('pointermove', (e) => { if (!drag) return; cam.yaw += (e.clientX - drag[0]) * 0.0035; cam.pit = max(-1.5, min(1.5, cam.pit - (e.clientY - drag[1]) * 0.0035)); drag = [e.clientX, e.clientY]; });
+  cv.addEventListener('pointerup', () => (drag = null));
+  addEventListener('blur', () => { for (const k in keys) keys[k] = 0; });
+
+  // ---------------------------------------------------------------- matrices
+  const FOV = 1.0;
+  function view() {
+    const cp = cos(cam.pit), f = [sin(cam.yaw) * cp, sin(cam.pit), -cos(cam.yaw) * cp], r = [cos(cam.yaw), 0, sin(cam.yaw)];
+    const up = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
+    return { f, r, up };
+  }
+  function viewProj(f, r, up, near, far) {
+    const t = Math.tan(FOV / 2), a = W / H, p = cam.p;
+    const m = (row) => [row[0], row[1], row[2], -(row[0] * p[0] + row[1] * p[1] + row[2] * p[2])];
+    const R = m(r), Up = m(up), F = m(f);
+    const sx = 1 / (t * a), sy = 1 / t, A = far / (far - near), B = -near * far / (far - near);
+    // column-major output for WGSL
+    const rows = [R.map((v) => v * sx), Up.map((v) => v * sy), F.map((v) => v * A), F.slice()];
+    rows[2][3] += B;
+    const o = new Float32Array(16); for (let c = 0; c < 4; c++) for (let rr2 = 0; rr2 < 4; rr2++) o[c * 4 + rr2] = rows[rr2][c]; return o;
+  }
+
+  // inside the disc, the view along it crosses far more gas than from above: dim it there
+  const gasK = () => { const rh = hypot(cam.p[0], cam.p[2]); const inside = (1 - smoothstep(900, 1400, rh)); return 1 - 0.72 * inside * (1 - smoothstep(12, 260, abs(cam.p[1]))); };
+  const smoothstep = (a, b, x) => { const t = min(1, max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const EXPO = 1.15, OMEGA_S = 55 / RS, ease = (x) => x * x * (3 - 2 * x);
+  let last = performance.now(), time = 0;
+  function frame(now) {
+    requestAnimationFrame(frame);
+    const dt = min(0.1, (now - last) / 1000); last = now; time += dt;
+    targets();
+    // flight
+    if (fly) {
+      fly.t = min(1, fly.t + dt / 2.6); const k = ease(fly.t), a = fly.from, b = fly.to;
+      cam.p = a.p.map((v, i) => v + (b.p[i] - v) * k);
+      let dy = b.yaw - a.yaw; dy = ((dy + PI) % TAU + TAU) % TAU - PI; cam.yaw = a.yaw + dy * k; cam.pit = a.pit + (b.pit - a.pit) * k;
+      if (fly.t >= 1) fly = null;
+    }
+    const { f, r, up } = view();
+    const dPlanet = hypot(cam.p[0] - PLANET[0], cam.p[1] - PLANET[1], cam.p[2] - PLANET[2]) - PR;
+    const dSun = hypot(cam.p[0] - SUN[0], cam.p[1] - SUN[1], cam.p[2] - SUN[2]);
+    const sp = min(max(min(dPlanet * 0.7, dSun * 0.5 + 0.5), 0.15), 420) * (keys.ShiftLeft || keys.ShiftRight ? 4 : 1);
+    const mv = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0), st = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0), ud = (keys.KeyE ? 1 : 0) - (keys.KeyQ ? 1 : 0);
+    if (mv || st || ud) { fly = null; for (let i = 0; i < 3; i++) cam.p[i] += (f[i] * mv + r[i] * st + [0, 1, 0][i] * ud) * sp * dt; }
+    // don't fly into the planet
+    if (dPlanet < 0.03) { const d = cam.p.map((v, i) => v - PLANET[i]), l = hypot(...d); cam.p = PLANET.map((v, i) => v + d[i] / l * (PR + 0.03)); }
+
+    const near = min(max(dPlanet * 0.25, 0.002), 1), far = 20000;
+    U.set(viewProj(f, r, up, near, far), 0);
+    U.set([...cam.p, time], 16); U.set([W, H, 1 / W, 1 / H], 20);
+    U.set([...f, 0], 24); U.set([...r, 0], 28); U.set([...up, 0], 32); U.set([...SUN, gasK()], 36); U.set([...PLANET, PR], 40);
+    U.set([time * 0.15, OMEGA_S, EXPO, Math.tan(FOV / 2)], 44); // gal: rotation time, the sun's angular speed, exposure, tan(fov/2)
+    device.queue.writeBuffer(ub, 0, U);
+    render();
+  }
+  function render() {
+    const e = device.createCommandEncoder();
+    const r = e.beginRenderPass({ colorAttachments: [{ view: T.hdr.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }], depthStencilAttachment: { view: T.depth.createView(), depthLoadOp: 'clear', depthStoreOp: 'store', depthClearValue: 1 } });
+    r.setBindGroup(0, bg0);
+    r.setPipeline(pBack); r.draw(3);
+    r.setPipeline(pPlanet); r.draw(6);
+    r.setPipeline(pGas); r.setVertexBuffer(0, bGas); r.draw(6, nGas);
+    r.setPipeline(pDust); r.setVertexBuffer(0, bDust); r.draw(6, nDust);
+    r.setPipeline(pStar); r.setVertexBuffer(0, bStars); r.draw(6, nStars);
+    r.setPipeline(pSun); r.draw(6);
+    r.end();
+    const post = (p, target, g) => { const q = e.beginRenderPass({ colorAttachments: [{ view: target.createView ? target.createView() : target, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }] }); q.setBindGroup(0, bg0); q.setBindGroup(1, g); q.setPipeline(p); q.draw(3); q.end(); };
+    post(pBright, T.b1, T.gHdr); post(pBH, T.b2, T.gB1); post(pBV, T.b1, T.gB2);
+    post(pOut, ctx.getCurrentTexture(), T.gOut);
+    device.queue.submit([e.finish()]);
+  }
+  targets(); go(0, true);
+  $('load').className = 'gone';
+  window.__g = { go, cam, lookAt, VIEWS, SUN, PLANET };
+  window.__ready = true;
+  setTimeout(() => toast('拖曳轉動視角，按 1–4 前往景點'), 600);
+  requestAnimationFrame((t) => { last = t; requestAnimationFrame(frame); });
+})();
+</script>
+</body>
+</html>

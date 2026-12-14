@@ -21,6 +21,7 @@ node build.mjs gifts/utage.js --dev    # 開發版：#test 測試掛勾、&freez
 - `themes/ocean` `themes/space` 主題：網格、外觀 shader、音訊、預設
 - `gifts/` 禮物設定檔（範例：`utage.js`）
 - `test/` 無頭截圖工具、基準資料
+- `dev-kit/` 開發交付包（SA v1.1 規格、設計、測試工具；與程式碼同步版本控管，規格以 SA 為準）
 - `docs/DECISIONS.md` 開發期間的決定與已知偏離
 
 授權：MIT（原作 Abyssal Garden by Noniv）。

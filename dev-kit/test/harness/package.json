@@ -1,0 +1,15 @@
+{
+  "name": "needverse-test-harness",
+  "version": "1.0.0",
+  "description": "Headless Chrome + software WebGPU screenshot harness for Needverse",
+  "scripts": {
+    "shot": "node shot.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "puppeteer-core": "^25.17.0"
+  },
+  "private": true
+}
