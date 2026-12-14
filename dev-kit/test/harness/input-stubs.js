@@ -14,8 +14,10 @@
       pad.timestamp++;
     },
   };
-  // iOS-style permission prompt: window.__orientPermission = 'granted' | 'denied' (default granted)
-  if (window.DeviceOrientationEvent && !DeviceOrientationEvent.requestPermission) {
+  // iOS-style permission prompt: window.__orientPermission = 'granted' | 'denied' (default granted).
+  // Chrome 158 ships a NATIVE requestPermission (auto-grants once overridePermissions gave the sensors),
+  // so the old "install only if missing" guard left PERM=denied uneffective — override unconditionally.
+  if (window.DeviceOrientationEvent) {
     DeviceOrientationEvent.requestPermission = async () => window.__orientPermission || 'granted';
   }
 })();

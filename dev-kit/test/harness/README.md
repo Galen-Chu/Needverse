@@ -28,7 +28,7 @@ node shot.mjs "file:///abs/path/dist/utage.html?day=0#test" out/day0 menu dive 1
 | `0` | 不移動，直接推進並截圖（搭配前一個 `js:` 使用） |
 | `js:<程式碼>` | 在頁面執行，例如 `js:__g.lookAt(x,y,z,tx,ty,tz)` |
 
-Chrome 啟動參數：`--enable-unsafe-webgpu --enable-features=Vulkan --use-angle=swiftshader --no-sandbox`。畫質固定為低（`localStorage.abyssal = '2,360000,1'`，可用環境變數 `LVS` 改），視窗 800×450。
+Chrome 啟動參數：Windows 用 `--enable-unsafe-webgpu --use-webgpu-adapter=swiftshader --no-sandbox`，Linux 用 `--enable-unsafe-webgpu --enable-features=Vulkan --use-angle=swiftshader --no-sandbox`（腳本依平台自動選擇）。畫質以網址 `?q=low` 指定；`SHOT_STORAGE=K=V,K2=V2` 在載入前預寫 localStorage（卡片測試：`nv:<seed>:found=01234`）；`WIPE=1` 每次 run 清空 localStorage——file:// 頁面共享單一 origin，不清空時正式建置的動態解析度存檔會污染下一個 run。視窗 800×450。
 
 `gshot.mjs` 是銀河原型用的版本，等待 `window.__ready`、以 `__g.go(i, true)` 切換景點。
 
@@ -59,7 +59,7 @@ Chrome 啟動參數：`--enable-unsafe-webgpu --enable-features=Vulkan --use-ang
 
 ```bash
 # 建置檔要用 http://localhost 提供（安全連線環境，isSecureContext 為 true），file:// 不代表手機實際情況
-npx http-server dist -p 8080 &    # 或 python3 -m http.server
+node serve.mjs <dist目錄> 8080 &   # 也可 npx http-server 或 python3 -m http.server；綁特定位址加第三個參數
 node mshot.mjs "http://localhost:8080/utage.html?day=0#test" out/m menu dive orient:0,90,0 js:__g.F orient:90,90,0 js:__g.F
 ```
 
@@ -73,12 +73,12 @@ node mshot.mjs "http://localhost:8080/utage.html?day=0#test" out/m menu dive ori
 | `shot:<名稱>` | 截圖存成 `<prefix>-<名稱>.png` |
 | `menu`、`dive`、`0` 到 `6`、`js:` | 與 `shot.mjs` 相同；`js:` 會把回傳值印成 `[js] …` |
 
-環境變數：`PERM=denied` 讓 iOS 式的 `DeviceOrientationEvent.requestPermission()` 回傳拒絕（T-15）；`LVS` 設定畫質存檔。
+環境變數：`PERM=denied` 讓 iOS 式的 `DeviceOrientationEvent.requestPermission()` 回傳拒絕（T-15）；`UA` 覆寫使用者代理；`LS='{"k":v}'` 在載入前預寫 localStorage（物件自動 JSON 序列化）；`MOBILE=0` 改用 800×450 桌面視窗（測桌面手把）。
 
 注意事項（已在本環境驗證）：
 
-- 感應器事件只有在授予 `accelerometer`、`gyroscope`、`magnetometer` 權限後才會送到頁面，`mshot.mjs` 已對頁面的來源自動授權。
-- 每次 `orient:` 之後等待 500 ms 再推進幀，事件才會送達。
-- `input-stubs.js` 取代 `navigator.getGamepads()`，並在沒有 `requestPermission` 的瀏覽器補上一個，讓 iOS 的權限流程也能在 Chrome 測試。
+- 感應器事件只有在授予 `accelerometer`、`gyroscope`、`magnetometer` 權限後才會送到頁面，`mshot.mjs` 已對頁面的來源自動授權（非安全來源時 Chrome 拒絕 overridePermissions，已包 try/catch 略過）。
+- 每次 `orient:` 之後等待 500 ms 再推進幀，事件才會送達；**CDP 的 orientation override 只在值改變時發事件**——連續兩次同值不觸發，測連續轉動要持續變值。
+- `input-stubs.js` 取代 `navigator.getGamepads()`，並**無條件覆寫** `DeviceOrientationEvent.requestPermission`——Chrome 158 起原生就有此方法，「沒有才安裝」的寫法會失效。
 
 建議重構後的頁面在 `#test` 時額外提供：`__g.input.active`（目前輸入來源）、`__g.input.mode`（`window` 或 `steer`）、`__g.quality.level`（手機應為 3），方便 T-12 至 T-14 直接讀值比對。

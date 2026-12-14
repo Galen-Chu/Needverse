@@ -30,6 +30,9 @@
 (() => {
   let q = [];
   window.requestAnimationFrame = (f) => { q.push(f); return q.length; };
+  // pointer lock engaging asynchronously warps the mouse into whatever frame is current, which would
+  // rotate the camera differently on every run: refuse it (the page's fallbacks handle the rejection)
+  HTMLCanvasElement.prototype.requestPointerLock = function () { return Promise.reject(new Error('test: no pointer lock')); };
   // the clock starts at a fixed 1000 ms, so every run renders identical frames
   window.__step = async (n = 1, dtMs = 16.7) => {
     for (let i = 0; i < n; i++) { const t = (window.__t = (window.__t ?? 1000) + dtMs); const c = q; q = []; for (const f of c) f(t); }
